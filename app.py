@@ -2,9 +2,13 @@ import streamlit as st
 
 import auth
 import db
-from tema import APP_NAME, APP_SUBTITLE, injetar_css
+from tema import APP_NAME, APP_SUBTITLE, LOGO_DARK, LOGO_ICON, injetar_css
 
-st.set_page_config(page_title=APP_NAME, layout="wide")
+st.set_page_config(
+    page_title=f"{APP_NAME} — {APP_SUBTITLE}",
+    page_icon=str(LOGO_ICON),
+    layout="wide",
+)
 injetar_css()
 auth.exigir_login()
 db.iniciar_banco()
@@ -18,13 +22,9 @@ pagina_atual = st.navigation(
 )
 
 with st.sidebar:
+    st.image(str(LOGO_DARK), width=170)
     st.markdown(
-        '<div style="display:flex; align-items:center; gap:10px; margin-bottom:20px;">'
-        '<div style="width:38px; height:38px; border-radius:10px; background:#6366F1;'
-        ' display:flex; align-items:center; justify-content:center; font-size:1.2rem;">📍</div>'
-        f'<div><div style="font-weight:700; color:#F5F7FA; line-height:1.1;">{APP_NAME}</div>'
-        f'<div style="font-size:0.72rem; color:#8B97AC;">{APP_SUBTITLE}</div></div>'
-        "</div>",
+        f'<div style="font-size:0.72rem; color:#8B97AC; margin:-6px 0 18px 2px;">{APP_SUBTITLE}</div>',
         unsafe_allow_html=True,
     )
 

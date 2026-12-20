@@ -1,7 +1,14 @@
+from pathlib import Path
+
 import streamlit as st
 
 APP_NAME = "ViaComercial"
 APP_SUBTITLE = "Prospecção, Rotas & Gestão de Campo"
+
+DIR_ASSETS = Path(__file__).resolve().parent / "assets"
+LOGO_DARK = DIR_ASSETS / "viacomercial_dark.png"
+LOGO_ICON = DIR_ASSETS / "viacomercial_icon.png"
+LOGO_LIGHT = DIR_ASSETS / "viacomercial_light.png"
 
 CSS_DARK = """
 <style>
