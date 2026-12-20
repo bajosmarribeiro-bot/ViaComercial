@@ -1,5 +1,7 @@
 import streamlit as st
 
+from tema import APP_NAME
+
 
 def exigir_login():
     """Mostra uma tela de login e bloqueia o resto do app até o usuário
@@ -12,7 +14,7 @@ def exigir_login():
         '<div style="max-width:380px; margin:80px auto 0;">'
         '<div style="text-align:center; margin-bottom:20px;">'
         '<div style="font-size:2rem;">📍🔒</div>'
-        '<div style="font-weight:700; color:#F5F7FA; font-size:1.2rem;">Extração de Leads</div>'
+        f'<div style="font-weight:700; color:#F5F7FA; font-size:1.2rem;">{APP_NAME}</div>'
         '<div style="color:#8B97AC; font-size:0.85rem;">Acesso restrito</div>'
         "</div></div>",
         unsafe_allow_html=True,

@@ -5,7 +5,7 @@ import streamlit as st
 
 import db
 from componente_card import renderizar_card_lead
-from tema import kpi_card_html
+from tema import APP_NAME, kpi_card_html
 from util_leads import MAX_PARADAS_ROTA, SEM_BAIRRO, link_rota_bairro
 
 CARDS_POR_LINHA = 3
@@ -64,7 +64,7 @@ leads_df = db.load_leads_from_db(busca_id=mapa_rotulo_para_id[rotulo_selecionado
 if leads_df.empty:
     with area_cabecalho:
         st.markdown(
-            '<div style="font-size:1.5rem; font-weight:700; color:#F5F7FA;">Extrator de Leads Comercial</div>'
+            f'<div style="font-size:1.5rem; font-weight:700; color:#F5F7FA;">{APP_NAME}</div>'
             '<div style="color:#8B97AC; font-size:0.85rem; margin-top:2px;">'
             "Qualifique contatos, trace itinerários por bairro e inicie abordagens via "
             "WhatsApp em um clique.</div>",
@@ -176,7 +176,7 @@ else:
             )
             st.markdown(
                 '<div style="font-size:1.5rem; font-weight:700; color:#F5F7FA;">'
-                f"Extrator de Leads Comercial{pill_html}</div>"
+                f"{APP_NAME}{pill_html}</div>"
                 '<div style="color:#8B97AC; font-size:0.85rem; margin-top:2px;">'
                 "Qualifique contatos, trace itinerários por bairro e inicie abordagens via "
                 "WhatsApp em um clique.</div>",

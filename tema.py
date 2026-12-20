@@ -1,5 +1,8 @@
 import streamlit as st
 
+APP_NAME = "ViaComercial"
+APP_SUBTITLE = "Prospecção, Rotas & Gestão de Campo"
+
 CSS_DARK = """
 <style>
 :root {
