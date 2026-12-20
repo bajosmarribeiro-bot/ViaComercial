@@ -92,24 +92,31 @@ def _rotulo_campanha_atual(busca_id, opcoes_campanha):
     return "Todas as campanhas"
 
 
-def _confirmar_exclusao(chave, ao_confirmar):
-    chave_estado = f"confirmar_excluir_{chave}"
-    if st.session_state.get(chave_estado):
-        st.warning("Excluir? Não pode ser desfeito.")
-        col_sim, col_nao = st.columns(2)
-        with col_sim:
-            if st.button("Sim", key=f"sim_{chave}", type="primary", use_container_width=True):
-                ao_confirmar()
-                st.session_state[chave_estado] = False
+def _menu_acoes_extrato(chave, rotulo_pendente, acao_pendente, ao_editar, ao_excluir):
+    chave_confirmar = f"confirmar_excluir_{chave}"
+    with st.popover("⋮", use_container_width=True):
+        if rotulo_pendente and acao_pendente:
+            if st.button(rotulo_pendente, key=f"pendente_{chave}", use_container_width=True):
+                acao_pendente()
                 st.rerun()
-        with col_nao:
-            if st.button("Não", key=f"nao_{chave}", use_container_width=True):
-                st.session_state[chave_estado] = False
+        if st.button("✏️ Editar", key=f"editar_{chave}", use_container_width=True):
+            ao_editar()
+        if st.session_state.get(chave_confirmar):
+            st.caption("⚠️ Excluir? Não pode ser desfeito.")
+            col_sim, col_nao = st.columns(2)
+            with col_sim:
+                if st.button("Sim", key=f"sim_{chave}", type="primary", use_container_width=True):
+                    ao_excluir()
+                    st.session_state[chave_confirmar] = False
+                    st.rerun()
+            with col_nao:
+                if st.button("Não", key=f"nao_{chave}", use_container_width=True):
+                    st.session_state[chave_confirmar] = False
+                    st.rerun()
+        else:
+            if st.button("🗑️ Excluir", key=f"excluir_{chave}", use_container_width=True):
+                st.session_state[chave_confirmar] = True
                 st.rerun()
-    else:
-        if st.button("🗑️", key=f"excluir_{chave}", use_container_width=True, help="Excluir"):
-            st.session_state[chave_estado] = True
-            st.rerun()
 
 
 def _renderizar_alertas_veiculo():
@@ -569,60 +576,62 @@ def _renderizar_linha_extrato(linha, comissoes_por_id, despesas_rota_por_id, des
             if linha.tipo_origem == "comissao":
                 original = comissoes_por_id.get(linha.id_origem)
                 if original is not None:
+                    rotulo_pendente, acao_pendente = None, None
                     if original.status == "Aguardando Faturamento":
-                        if st.button("📄 Faturar", key=f"faturar_{chave}", use_container_width=True):
-                            findb.atualizar_status_comissao(original.id, "A Receber")
-                            st.rerun()
+                        rotulo_pendente = "📄 Marcar como Faturado"
+                        acao_pendente = lambda o=original: findb.atualizar_status_comissao(o.id, "A Receber")
                     elif original.status == "A Receber":
-                        if st.button("✅ Receber", key=f"receber_{chave}", use_container_width=True):
-                            findb.atualizar_status_comissao(original.id, "Recebida")
-                            st.rerun()
-                    col_e, col_x = st.columns(2)
-                    with col_e:
-                        if st.button("✏️", key=f"editar_{chave}", use_container_width=True, help="Editar"):
-                            _editar_comissao_dialog(original)
-                    with col_x:
-                        _confirmar_exclusao(chave, lambda o=original: findb.excluir_comissao(o.id))
+                        rotulo_pendente = "✅ Marcar como Recebido"
+                        acao_pendente = lambda o=original: findb.atualizar_status_comissao(o.id, "Recebida")
+                    _menu_acoes_extrato(
+                        chave, rotulo_pendente, acao_pendente,
+                        lambda o=original: _editar_comissao_dialog(o),
+                        lambda o=original: findb.excluir_comissao(o.id),
+                    )
 
             elif linha.tipo_origem == "despesa_rota":
                 original = despesas_rota_por_id.get(linha.id_origem)
                 if original is not None:
-                    if not original.pago:
-                        if st.button("✅ Pagar", key=f"pagar_{chave}", use_container_width=True):
-                            findb.atualizar_pago_despesa_rota(original.id, True)
-                            st.rerun()
-                    col_e, col_x = st.columns(2)
-                    with col_e:
-                        if st.button("✏️", key=f"editar_{chave}", use_container_width=True, help="Editar"):
-                            _editar_despesa_rota_dialog(
-                                original, opcoes_categoria_despesa, opcoes_campanha,
-                                _rotulo_campanha_atual(original.busca_id, opcoes_campanha),
-                            )
-                    with col_x:
-                        _confirmar_exclusao(chave, lambda o=original: findb.excluir_despesa_rota(o.id))
+                    rotulo_pendente = None if original.pago else "✅ Marcar como Pago"
+                    acao_pendente = (
+                        None if original.pago
+                        else (lambda o=original: findb.atualizar_pago_despesa_rota(o.id, True))
+                    )
+                    _menu_acoes_extrato(
+                        chave, rotulo_pendente, acao_pendente,
+                        lambda o=original: _editar_despesa_rota_dialog(
+                            o, opcoes_categoria_despesa, opcoes_campanha,
+                            _rotulo_campanha_atual(o.busca_id, opcoes_campanha),
+                        ),
+                        lambda o=original: findb.excluir_despesa_rota(o.id),
+                    )
 
             elif linha.tipo_origem == "despesa_veiculo":
                 original = despesas_veiculo_por_id.get(linha.id_origem)
                 if original is not None:
-                    if not getattr(original, "pago", 1):
-                        if st.button("✅ Pagar", key=f"pagar_{chave}", use_container_width=True):
-                            vdb.atualizar_pago_despesa_veiculo(original.id, True)
-                            st.rerun()
-                    col_e, col_x = st.columns(2)
-                    with col_e:
-                        if st.button("✏️", key=f"editar_{chave}", use_container_width=True, help="Editar"):
-                            if original.categoria == vdb.CATEGORIA_COMBUSTIVEL:
-                                _editar_abastecimento_dialog(
-                                    original, opcoes_campanha,
-                                    _rotulo_campanha_atual(original.busca_id, opcoes_campanha),
-                                )
-                            else:
-                                _editar_manutencao_dialog(
-                                    original, opcoes_categoria_veiculo, opcoes_campanha,
-                                    _rotulo_campanha_atual(original.busca_id, opcoes_campanha),
-                                )
-                    with col_x:
-                        _confirmar_exclusao(chave, lambda o=original: vdb.excluir_despesa_veiculo(o.id))
+                    pago_atual = getattr(original, "pago", 1)
+                    rotulo_pendente = None if pago_atual else "✅ Marcar como Pago"
+                    acao_pendente = (
+                        None if pago_atual
+                        else (lambda o=original: vdb.atualizar_pago_despesa_veiculo(o.id, True))
+                    )
+
+                    def _editar_veiculo(o=original):
+                        if o.categoria == vdb.CATEGORIA_COMBUSTIVEL:
+                            _editar_abastecimento_dialog(
+                                o, opcoes_campanha, _rotulo_campanha_atual(o.busca_id, opcoes_campanha),
+                            )
+                        else:
+                            _editar_manutencao_dialog(
+                                o, opcoes_categoria_veiculo, opcoes_campanha,
+                                _rotulo_campanha_atual(o.busca_id, opcoes_campanha),
+                            )
+
+                    _menu_acoes_extrato(
+                        chave, rotulo_pendente, acao_pendente,
+                        _editar_veiculo,
+                        lambda o=original: vdb.excluir_despesa_veiculo(o.id),
+                    )
 
 
 def _renderizar_extrato(comissoes_df, despesas_rota_df, despesas_veiculo_df):
