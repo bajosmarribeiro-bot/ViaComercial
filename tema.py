@@ -106,6 +106,69 @@ div[data-testid="stExpander"] details {
 div[data-testid="stPills"] label {
     border-radius: 999px !important;
 }
+
+/* --- Responsividade mobile/tablet (iPhone 11 e similares) --- */
+
+[data-testid='stDialog'] > div > div {
+    max-width: 900px;
+    width: 92vw;
+}
+
+@media (min-width: 768px) {
+    [data-testid='stDialog'] > div > div {
+        max-width: 920px;
+    }
+}
+
+@media (max-width: 640px) {
+    .stApp, .block-container {
+        max-width: 100%;
+        overflow-x: hidden;
+    }
+
+    .block-container {
+        padding-left: calc(0.75rem + env(safe-area-inset-left));
+        padding-right: calc(0.75rem + env(safe-area-inset-right));
+        padding-top: calc(1rem + env(safe-area-inset-top));
+        padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+    }
+
+    [data-testid='stDialog'] > div > div {
+        width: 96vw;
+        max-width: 96vw;
+        max-height: 88dvh;
+        overflow-y: auto;
+    }
+
+    /* grade fluida de 2 colunas pros KPIs do Financeiro */
+    [class*="st-key-fin_kpis"] [data-testid="stHorizontalBlock"],
+    [class*="st-key-nl_faixa_datas"] [data-testid="stHorizontalBlock"] {
+        display: grid !important;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+    [class*="st-key-fin_kpis"] [data-testid="stColumn"],
+    [class*="st-key-nl_faixa_datas"] [data-testid="stColumn"] {
+        width: 100% !important;
+        flex: unset !important;
+        min-width: 0 !important;
+    }
+
+    /* extrato com rolagem horizontal isolada, sem empurrar a página */
+    [class*="st-key-fin_extrato_tabela"] {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+    [class*="st-key-fin_extrato_tabela"] [data-testid="stHorizontalBlock"] {
+        flex-wrap: nowrap !important;
+        width: 700px !important;
+    }
+
+    /* área de toque confortável pro menu de ações (⋮) */
+    [data-testid="stPopover"] button {
+        min-height: 44px;
+    }
+}
 </style>
 """
 

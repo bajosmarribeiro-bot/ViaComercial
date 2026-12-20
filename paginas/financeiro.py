@@ -28,11 +28,6 @@ findb.iniciar_tabelas()
 vdb.iniciar_tabelas()
 veiculo_atual = vdb.obter_ou_criar_veiculo_padrao()
 
-st.markdown(
-    "<style>[data-testid='stDialog'] > div > div { max-width: 900px; width: 92vw; }</style>",
-    unsafe_allow_html=True,
-)
-
 
 # --- helpers -----------------------------------------------------------
 
@@ -349,7 +344,7 @@ def modal_novo_lancamento():
     col_tipo, col_campanha, col_lead = st.columns([2.2, 1.6, 1.6])
     with col_tipo:
         tipo = st.segmented_control(
-            "Tipo de lançamento", TIPOS_LANCAMENTO, key="nl_tipo", default=TIPOS_LANCAMENTO[0]
+            "Tipo de lançamento", TIPOS_LANCAMENTO, key="nl_tipo", default=TIPOS_LANCAMENTO[0], wrap=True
         )
     tipo = tipo or TIPOS_LANCAMENTO[0]
 
@@ -394,19 +389,20 @@ def modal_novo_lancamento():
         rotulo_categoria = st.selectbox("Categoria *", list(opcoes_categoria.keys()), key="nl_categoria")
 
     # Faixa 2 — datas em sequência e valor
-    col_emissao, col_vencimento, col_pagamento, col_valor = st.columns(4)
-    with col_emissao:
-        emissao = st.date_input("Data de Emissão", value=date.today(), key="nl_emissao")
-    if st.session_state.get("nl_emissao_anterior") != emissao:
-        st.session_state["nl_emissao_anterior"] = emissao
-        st.session_state["nl_vencimento"] = emissao
-        st.session_state["nl_pagamento"] = emissao
-    with col_vencimento:
-        vencimento = st.date_input("1º Vencimento", key="nl_vencimento")
-    with col_pagamento:
-        pagamento = st.date_input("Data de Pagamento", key="nl_pagamento")
-    with col_valor:
-        valor = st.number_input("Valor (R$) *", min_value=0.0, step=10.0, format="%.2f", key="nl_valor")
+    with st.container(key="nl_faixa_datas"):
+        col_emissao, col_vencimento, col_pagamento, col_valor = st.columns(4)
+        with col_emissao:
+            emissao = st.date_input("Data de Emissão", value=date.today(), key="nl_emissao")
+        if st.session_state.get("nl_emissao_anterior") != emissao:
+            st.session_state["nl_emissao_anterior"] = emissao
+            st.session_state["nl_vencimento"] = emissao
+            st.session_state["nl_pagamento"] = emissao
+        with col_vencimento:
+            vencimento = st.date_input("1º Vencimento", key="nl_vencimento")
+        with col_pagamento:
+            pagamento = st.date_input("Data de Pagamento", key="nl_pagamento")
+        with col_valor:
+            valor = st.number_input("Valor (R$) *", min_value=0.0, step=10.0, format="%.2f", key="nl_valor")
 
     litros = tanque_cheio = alerta_km = odometro_km = None
     if tipo == "Veículo / Abastecimento":
@@ -686,12 +682,13 @@ def _renderizar_extrato(comissoes_df, despesas_rota_df, despesas_veiculo_df):
     despesas_rota_por_id = {linha.id: linha for linha in despesas_rota_df.itertuples()}
     despesas_veiculo_por_id = {linha.id: linha for linha in despesas_veiculo_df.itertuples()}
 
-    _renderizar_cabecalho_extrato()
-    for linha in extrato.itertuples():
-        _renderizar_linha_extrato(
-            linha, comissoes_por_id, despesas_rota_por_id, despesas_veiculo_por_id,
-            opcoes_categoria_despesa, opcoes_campanha, opcoes_categoria_veiculo,
-        )
+    with st.container(key="fin_extrato_tabela"):
+        _renderizar_cabecalho_extrato()
+        for linha in extrato.itertuples():
+            _renderizar_linha_extrato(
+                linha, comissoes_por_id, despesas_rota_por_id, despesas_veiculo_por_id,
+                opcoes_categoria_despesa, opcoes_campanha, opcoes_categoria_veiculo,
+            )
 
 
 def _renderizar_dre_e_categorias(comissoes_df, despesas_rota_df, despesas_veiculo_df, rotulo_periodo):
@@ -911,30 +908,31 @@ despesas_veiculo_df_periodo = vdb.listar_despesas_veiculo(veiculo_atual["id"], m
 
 kpis_atual = findb.calcular_kpis(comissoes_df_periodo, despesas_rota_df_periodo, despesas_veiculo_df_periodo)
 
-kpi1, kpi2, kpi3, kpi4, kpi5 = st.columns(5)
-with kpi1:
-    st.markdown(kpi_card_html("💵", _moeda(kpis_atual["total_vendas"]), "Vendas"), unsafe_allow_html=True)
-with kpi2:
-    st.markdown(
-        kpi_card_html("⏳", _moeda(kpis_atual["a_receber"]), "Comissões a Receber", cor_valor="#F59E0B"),
-        unsafe_allow_html=True,
-    )
-with kpi3:
-    st.markdown(
-        kpi_card_html("✅", _moeda(kpis_atual["recebidas"]), "Comissões Recebidas", cor_valor="#25D366"),
-        unsafe_allow_html=True,
-    )
-with kpi4:
-    st.markdown(
-        kpi_card_html("🧾", _moeda(kpis_atual["custos_totais"]), "Custos (Rota + Veículo)", cor_valor="#8B97AC"),
-        unsafe_allow_html=True,
-    )
-with kpi5:
-    cor_lucro = "#25D366" if kpis_atual["lucro_liquido"] >= 0 else "#EF4444"
-    st.markdown(
-        kpi_card_html("📈", _moeda(kpis_atual["lucro_liquido"]), "Lucro Líquido Real", cor_valor=cor_lucro),
-        unsafe_allow_html=True,
-    )
+with st.container(key="fin_kpis"):
+    kpi1, kpi2, kpi3, kpi4, kpi5 = st.columns(5)
+    with kpi1:
+        st.markdown(kpi_card_html("💵", _moeda(kpis_atual["total_vendas"]), "Vendas"), unsafe_allow_html=True)
+    with kpi2:
+        st.markdown(
+            kpi_card_html("⏳", _moeda(kpis_atual["a_receber"]), "Comissões a Receber", cor_valor="#F59E0B"),
+            unsafe_allow_html=True,
+        )
+    with kpi3:
+        st.markdown(
+            kpi_card_html("✅", _moeda(kpis_atual["recebidas"]), "Comissões Recebidas", cor_valor="#25D366"),
+            unsafe_allow_html=True,
+        )
+    with kpi4:
+        st.markdown(
+            kpi_card_html("🧾", _moeda(kpis_atual["custos_totais"]), "Custos (Rota + Veículo)", cor_valor="#8B97AC"),
+            unsafe_allow_html=True,
+        )
+    with kpi5:
+        cor_lucro = "#25D366" if kpis_atual["lucro_liquido"] >= 0 else "#EF4444"
+        st.markdown(
+            kpi_card_html("📈", _moeda(kpis_atual["lucro_liquido"]), "Lucro Líquido Real", cor_valor=cor_lucro),
+            unsafe_allow_html=True,
+        )
 
 st.markdown("<br>", unsafe_allow_html=True)
 
