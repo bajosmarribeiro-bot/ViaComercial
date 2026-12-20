@@ -223,7 +223,10 @@ def _renderizar_aba_despesas_rota(busca_id_filtro, despesas_df):
             valor = st.number_input("Valor (R$)", min_value=0.0, step=10.0, format="%.2f")
             data_despesa = st.date_input("Data da despesa", value=date.today())
         with col_b:
-            rotulo_campanha = st.selectbox("Campanha/rota (opcional)", list(opcoes_campanha.keys()))
+            rotulo_campanha = st.selectbox("Campanha/rota cadastrada (opcional)", list(opcoes_campanha.keys()))
+            rota_manual = st.text_input(
+                "Ou digite o nome da rota/viagem (se não tiver campanha cadastrada)"
+            )
             descricao = st.text_input("Descrição")
             pago = st.checkbox("Já foi pago")
 
@@ -237,6 +240,7 @@ def _renderizar_aba_despesas_rota(busca_id_filtro, despesas_df):
                 valor=valor,
                 data_despesa=data_despesa.isoformat(),
                 pago=pago,
+                rota_manual=rota_manual.strip() or None,
             )
             st.toast("Despesa lançada!", icon="🧾")
             st.rerun()
@@ -246,6 +250,11 @@ def _renderizar_aba_despesas_rota(busca_id_filtro, despesas_df):
         st.info("Nenhuma despesa lançada neste período/campanha ainda.")
         return
 
+    mapa_busca_id_para_nome = {
+        linha.id: (linha.nome_campanha or f"{linha.termo} - {linha.cidade}")
+        for linha in db.listar_buscas().itertuples()
+    }
+
     for linha in despesas_df.itertuples():
         with st.container(border=True):
             col1, col2, col3 = st.columns([3, 2, 2])
@@ -253,6 +262,13 @@ def _renderizar_aba_despesas_rota(busca_id_filtro, despesas_df):
                 st.markdown(f"**{linha.categoria_nome}**")
                 if linha.descricao:
                     st.caption(linha.descricao)
+                rota_label = None
+                if pd.notna(linha.busca_id):
+                    rota_label = mapa_busca_id_para_nome.get(int(linha.busca_id))
+                elif pd.notna(linha.rota_manual) and str(linha.rota_manual).strip():
+                    rota_label = linha.rota_manual
+                if rota_label:
+                    st.caption(f"🗺️ {rota_label}")
             with col2:
                 st.caption("Valor")
                 st.write(_moeda(linha.valor))

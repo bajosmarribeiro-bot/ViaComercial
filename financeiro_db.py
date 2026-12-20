@@ -89,6 +89,11 @@ def iniciar_tabelas():
                 conn.execute("ALTER TABLE despesas_rota ADD COLUMN categoria_id INTEGER")
             except sqlite3.OperationalError:
                 pass
+        if "rota_manual" not in _colunas(conn, "despesas_rota"):
+            try:
+                conn.execute("ALTER TABLE despesas_rota ADD COLUMN rota_manual TEXT")
+            except sqlite3.OperationalError:
+                pass
 
         conn.execute(
             """
@@ -229,15 +234,19 @@ def total_comissoes_recebidas_ate_dia(ano, mes, dia_limite):
 
 # --- despesas de rota -----------------------------------------------------
 
-def inserir_despesa_rota(busca_id, categoria_id, categoria_nome, descricao, valor, data_despesa, pago):
+def inserir_despesa_rota(busca_id, categoria_id, categoria_nome, descricao, valor, data_despesa, pago,
+                          rota_manual=None):
     with db.conectar() as conn:
         conn.execute(
             """
             INSERT INTO despesas_rota
-                (busca_id, categoria_id, categoria_nome, descricao, valor, data_despesa, pago)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (busca_id, categoria_id, categoria_nome, descricao, valor, data_despesa, pago, rota_manual)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (busca_id, categoria_id, categoria_nome, descricao, float(valor), data_despesa, int(bool(pago))),
+            (
+                busca_id, categoria_id, categoria_nome, descricao, float(valor), data_despesa,
+                int(bool(pago)), rota_manual,
+            ),
         )
 
 
