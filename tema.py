@@ -1,3 +1,4 @@
+import base64
 from pathlib import Path
 
 import streamlit as st
@@ -128,6 +129,11 @@ COR_CONTACTADO = "#2DD4BF"
 
 def injetar_css():
     st.markdown(CSS_DARK, unsafe_allow_html=True)
+
+
+def imagem_base64(caminho):
+    with open(caminho, "rb") as f:
+        return base64.b64encode(f.read()).decode()
 
 
 def badge_status_html(status):

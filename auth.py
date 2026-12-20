@@ -1,6 +1,6 @@
 import streamlit as st
 
-from tema import APP_NAME
+from tema import APP_NAME, LOGO_ICON, imagem_base64
 
 
 def exigir_login():
@@ -10,10 +10,11 @@ def exigir_login():
     if st.session_state.get("autenticado"):
         return
 
+    logo_b64 = imagem_base64(LOGO_ICON)
     st.markdown(
         '<div style="max-width:380px; margin:80px auto 0;">'
         '<div style="text-align:center; margin-bottom:20px;">'
-        '<div style="font-size:2rem;">📍🔒</div>'
+        f'<img src="data:image/png;base64,{logo_b64}" style="height:68px; margin-bottom:10px;">'
         f'<div style="font-weight:700; color:#F5F7FA; font-size:1.2rem;">{APP_NAME}</div>'
         '<div style="color:#8B97AC; font-size:0.85rem;">Acesso restrito</div>'
         "</div></div>",
