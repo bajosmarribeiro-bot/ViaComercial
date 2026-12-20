@@ -53,6 +53,21 @@ def iniciar_tabelas():
                 conn.execute("ALTER TABLE despesas_veiculo ADD COLUMN rota_manual TEXT")
             except sqlite3.OperationalError:
                 pass
+        if "pago" not in colunas:
+            try:
+                conn.execute("ALTER TABLE despesas_veiculo ADD COLUMN pago INTEGER NOT NULL DEFAULT 1")
+            except sqlite3.OperationalError:
+                pass
+        for coluna, definicao in (
+            ("data_vencimento", "TEXT"), ("data_pagamento", "TEXT"),
+            ("forma_pagamento", "TEXT"), ("conta_pagamento", "TEXT"),
+            ("numero_documento", "TEXT"), ("fornecedor", "TEXT"),
+        ):
+            if coluna not in colunas:
+                try:
+                    conn.execute(f"ALTER TABLE despesas_veiculo ADD COLUMN {coluna} {definicao}")
+                except sqlite3.OperationalError:
+                    pass
 
 
 def listar_veiculos():
@@ -87,44 +102,38 @@ def _atualizar_odometro_se_maior(conn, veiculo_id, km):
     )
 
 
-def inserir_abastecimento(veiculo_id, busca_id, data_lancamento, odometro_km, litros,
-                           valor_total, tanque_cheio, descricao=None, rota_manual=None):
-    with db.conectar() as conn:
-        conn.execute(
-            """
-            INSERT INTO despesas_veiculo
-                (veiculo_id, busca_id, categoria, data_lancamento, odometro_km, litros,
-                 tanque_cheio, valor_total, descricao, rota_manual)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                veiculo_id, busca_id, CATEGORIA_COMBUSTIVEL, data_lancamento,
-                float(odometro_km), float(litros), int(bool(tanque_cheio)),
-                float(valor_total), descricao, rota_manual,
-            ),
-        )
-        _atualizar_odometro_se_maior(conn, veiculo_id, odometro_km)
-
-
 def inserir_despesa_veiculo(veiculo_id, busca_id, categoria, data_lancamento, odometro_km,
-                             valor_total, proximo_km_alerta, descricao, rota_manual=None):
+                             valor_total, proximo_km_alerta, descricao, rota_manual=None,
+                             litros=None, tanque_cheio=False, pago=True, data_vencimento=None,
+                             data_pagamento=None, forma_pagamento=None, conta_pagamento=None,
+                             numero_documento=None, fornecedor=None):
     with db.conectar() as conn:
         conn.execute(
             """
             INSERT INTO despesas_veiculo
-                (veiculo_id, busca_id, categoria, data_lancamento, odometro_km,
-                 valor_total, proximo_km_alerta, descricao, rota_manual)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (veiculo_id, busca_id, categoria, data_lancamento, odometro_km, litros, tanque_cheio,
+                 valor_total, proximo_km_alerta, descricao, rota_manual, pago, data_vencimento,
+                 data_pagamento, forma_pagamento, conta_pagamento, numero_documento, fornecedor)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 veiculo_id, busca_id, categoria, data_lancamento,
                 float(odometro_km) if odometro_km else None,
+                float(litros) if litros else None, int(bool(tanque_cheio)),
                 float(valor_total), float(proximo_km_alerta) if proximo_km_alerta else None,
-                descricao, rota_manual,
+                descricao, rota_manual, int(bool(pago)), data_vencimento, data_pagamento,
+                forma_pagamento, conta_pagamento, numero_documento, fornecedor,
             ),
         )
         if odometro_km:
             _atualizar_odometro_se_maior(conn, veiculo_id, odometro_km)
+
+
+def atualizar_pago_despesa_veiculo(despesa_id, pago):
+    with db.conectar() as conn:
+        conn.execute(
+            "UPDATE despesas_veiculo SET pago = ? WHERE id = ?", (int(bool(pago)), int(despesa_id))
+        )
 
 
 def atualizar_despesa_veiculo(despesa_id, busca_id, categoria, data_lancamento, odometro_km, litros,

@@ -94,6 +94,16 @@ def iniciar_tabelas():
                 conn.execute("ALTER TABLE despesas_rota ADD COLUMN rota_manual TEXT")
             except sqlite3.OperationalError:
                 pass
+        for coluna, definicao in (
+            ("data_vencimento", "TEXT"), ("data_pagamento", "TEXT"),
+            ("forma_pagamento", "TEXT"), ("conta_pagamento", "TEXT"),
+            ("numero_documento", "TEXT"), ("fornecedor", "TEXT"),
+        ):
+            if coluna not in _colunas(conn, "despesas_rota"):
+                try:
+                    conn.execute(f"ALTER TABLE despesas_rota ADD COLUMN {coluna} {definicao}")
+                except sqlite3.OperationalError:
+                    pass
 
         conn.execute(
             """
@@ -107,6 +117,14 @@ def iniciar_tabelas():
             """
         )
         _seed_categorias_padrao(conn)
+
+        colunas_comissoes = _colunas(conn, "comissoes")
+        for coluna in ("forma_pagamento", "conta_pagamento", "data_pagamento"):
+            if coluna not in colunas_comissoes:
+                try:
+                    conn.execute(f"ALTER TABLE comissoes ADD COLUMN {coluna} TEXT")
+                except sqlite3.OperationalError:
+                    pass
 
         conn.execute(
             """
@@ -179,7 +197,8 @@ def salvar_meta(ano_mes, meta_faturamento, meta_comissao):
 
 def inserir_comissao(lead_id, busca_id, cliente_nome, numero_pedido, valor_venda,
                       percentual_comissao, data_venda, data_previsao_pgto, observacoes,
-                      status="Aguardando Faturamento"):
+                      status="Aguardando Faturamento", forma_pagamento=None, conta_pagamento=None,
+                      data_pagamento=None):
     valor_comissao = round(float(valor_venda) * float(percentual_comissao) / 100, 2)
     with db.conectar() as conn:
         conn.execute(
@@ -187,13 +206,13 @@ def inserir_comissao(lead_id, busca_id, cliente_nome, numero_pedido, valor_venda
             INSERT INTO comissoes
                 (lead_id, busca_id, cliente_nome, numero_pedido, valor_venda,
                  percentual_comissao, valor_comissao, data_venda, data_previsao_pgto,
-                 status, observacoes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 status, observacoes, forma_pagamento, conta_pagamento, data_pagamento)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 lead_id, busca_id, cliente_nome, numero_pedido, float(valor_venda),
                 float(percentual_comissao), valor_comissao, data_venda, data_previsao_pgto,
-                status, observacoes,
+                status, observacoes, forma_pagamento, conta_pagamento, data_pagamento,
             ),
         )
     return valor_comissao
@@ -259,17 +278,22 @@ def total_comissoes_recebidas_ate_dia(ano, mes, dia_limite):
 # --- despesas de rota -----------------------------------------------------
 
 def inserir_despesa_rota(busca_id, categoria_id, categoria_nome, descricao, valor, data_despesa, pago,
-                          rota_manual=None):
+                          rota_manual=None, data_vencimento=None, data_pagamento=None,
+                          forma_pagamento=None, conta_pagamento=None, numero_documento=None,
+                          fornecedor=None):
     with db.conectar() as conn:
         conn.execute(
             """
             INSERT INTO despesas_rota
-                (busca_id, categoria_id, categoria_nome, descricao, valor, data_despesa, pago, rota_manual)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (busca_id, categoria_id, categoria_nome, descricao, valor, data_despesa, pago, rota_manual,
+                 data_vencimento, data_pagamento, forma_pagamento, conta_pagamento, numero_documento,
+                 fornecedor)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 busca_id, categoria_id, categoria_nome, descricao, float(valor), data_despesa,
-                int(bool(pago)), rota_manual,
+                int(bool(pago)), rota_manual, data_vencimento, data_pagamento, forma_pagamento,
+                conta_pagamento, numero_documento, fornecedor,
             ),
         )
 
@@ -389,7 +413,8 @@ def montar_extrato(comissoes_df, despesas_rota_df, despesas_veiculo_df):
             "data": linha.data_lancamento, "descricao": linha.descricao or linha.categoria,
             "tipo": "Saída", "categoria": linha.categoria,
             "rota": _rota(linha.busca_id, getattr(linha, "rota_manual", None)),
-            "valor": -linha.valor_total, "status": "Pago",
+            "valor": -linha.valor_total,
+            "status": "Pago" if getattr(linha, "pago", 1) else "A Pagar",
             "tipo_origem": "despesa_veiculo", "id_origem": linha.id,
             "veiculo_id": linha.veiculo_id,
         })
