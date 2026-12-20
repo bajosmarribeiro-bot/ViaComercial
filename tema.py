@@ -11,17 +11,50 @@ LOGO_DARK = DIR_ASSETS / "viacomercial_dark.png"
 LOGO_ICON = DIR_ASSETS / "viacomercial_icon.png"
 LOGO_LIGHT = DIR_ASSETS / "viacomercial_light.png"
 
-CSS_DARK = """
+TOKENS_ESCURO = """
 <style>
 :root {
+    color-scheme: dark;
     --cor-fundo: #0B0F19;
     --cor-card: #111827;
     --cor-borda: #1F293D;
     --cor-acento: #25D366;
     --cor-acento-2: #6366F1;
     --cor-ambar: #F59E0B;
+    --cor-texto: #F5F7FA;
+    --cor-texto-secundario: #8B97AC;
+    --cor-texto-terciario: #6B7686;
+    --cor-sidebar: #0D1320;
+    --cor-expander: #131B2E;
+    --cor-input-bg: #1C2436;
+    --cor-sombra: rgba(0, 0, 0, 0.25);
 }
+</style>
+"""
 
+TOKENS_CLARO = """
+<style>
+:root {
+    color-scheme: light;
+    --cor-fundo: #F2F4F8;
+    --cor-card: #FFFFFF;
+    --cor-borda: #DCE2EC;
+    --cor-acento: #1E9E57;
+    --cor-acento-2: #4F46E5;
+    --cor-ambar: #B45309;
+    --cor-texto: #101828;
+    --cor-texto-secundario: #5B6472;
+    --cor-texto-terciario: #808A99;
+    --cor-sidebar: #FFFFFF;
+    --cor-expander: #F7F9FC;
+    --cor-input-bg: #F3F5F9;
+    --cor-sombra: rgba(16, 24, 40, 0.08);
+}
+</style>
+"""
+
+CSS_BASE = """
+<style>
 .stApp {
     background-color: var(--cor-fundo);
 }
@@ -31,7 +64,7 @@ CSS_DARK = """
 }
 
 section[data-testid="stSidebar"] {
-    background-color: #0D1320;
+    background-color: var(--cor-sidebar);
     border-right: 1px solid var(--cor-borda);
 }
 
@@ -39,11 +72,11 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
     background-color: var(--cor-card);
     border: 1px solid var(--cor-borda);
     border-radius: 14px;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    box-shadow: 0 2px 6px var(--cor-sombra);
 }
 
 div[data-testid="stExpander"] details {
-    background-color: #131B2E;
+    background-color: var(--cor-expander);
     border: 1px solid var(--cor-borda);
     border-radius: 12px;
 }
@@ -51,16 +84,16 @@ div[data-testid="stExpander"] details {
 .lead-card-nome {
     font-size: 1.0rem;
     font-weight: 600;
-    color: #F5F7FA;
+    color: var(--cor-texto);
 }
 
 .lead-card-meta {
-    color: #8B97AC;
+    color: var(--cor-texto-secundario);
     font-size: 0.82rem;
 }
 
 .lead-card-endereco {
-    color: #6B7686;
+    color: var(--cor-texto-terciario);
     font-size: 0.78rem;
 }
 
@@ -90,11 +123,11 @@ div[data-testid="stExpander"] details {
 .kpi-valor {
     font-size: 1.6rem;
     font-weight: 700;
-    color: #F5F7FA;
+    color: var(--cor-texto);
 }
 
 .kpi-rotulo {
-    color: #8B97AC;
+    color: var(--cor-texto-secundario);
     font-size: 0.8rem;
 }
 
@@ -105,6 +138,82 @@ div[data-testid="stExpander"] details {
 /* botões de pílula (st.pills) */
 div[data-testid="stPills"] label {
     border-radius: 999px !important;
+}
+
+/* indicador nativo de rádio/checkbox acompanha o tema */
+input[type="radio"], input[type="checkbox"] {
+    accent-color: var(--cor-acento-2);
+}
+
+/* texto padrão do app acompanha o tema (inclui diálogos/popovers,
+   que são renderizados fora de .stApp) */
+.stApp, p, li, span,
+h1, h2, h3, h4, h5, h6 {
+    color: var(--cor-texto);
+}
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {
+    color: var(--cor-texto-secundario) !important;
+}
+[data-testid="stWidgetLabel"] p {
+    color: var(--cor-texto-secundario) !important;
+}
+
+/* widgets nativos (campos de texto, número, data, seleção) acompanham o tema,
+   independente do tema claro/escuro do navegador do visitante */
+[class*="react-aria-"] > div,
+[data-testid="stDateInputField"],
+[data-testid="stNumberInputField"],
+[data-testid="stTextInputField"],
+[data-testid="stTextAreaRootElement"] {
+    background-color: var(--cor-input-bg) !important;
+    border-color: var(--cor-borda) !important;
+}
+[class*="react-aria-"] input,
+[class*="react-aria-"] textarea,
+[class*="react-aria-"] [role="spinbutton"],
+[class*="react-aria-"] [role="group"],
+[class*="react-aria-"] button {
+    color: var(--cor-texto) !important;
+}
+[data-testid="stSelectboxVirtualDropdown"] {
+    background-color: var(--cor-card) !important;
+    border: 1px solid var(--cor-borda) !important;
+}
+[data-testid="stSelectboxVirtualDropdown"] [role="option"] {
+    color: var(--cor-texto) !important;
+}
+
+[data-testid="stBaseButton-secondary"],
+[data-testid="stBaseLinkButton-secondary"] {
+    background-color: var(--cor-card) !important;
+    color: var(--cor-texto) !important;
+    border: 1px solid var(--cor-borda) !important;
+}
+
+[data-testid="stButtonGroup"] [role="radio"],
+[data-testid="stRadioGroup"] [role="radio"] {
+    background-color: var(--cor-card) !important;
+    color: var(--cor-texto) !important;
+    border-color: var(--cor-borda) !important;
+}
+
+[data-testid="stPopover"] > div,
+[data-testid="stPopoverBody"] {
+    background-color: var(--cor-card) !important;
+    border: 1px solid var(--cor-borda) !important;
+}
+
+[data-testid="stDialog"] > div,
+[data-testid="stDialog"] > div > div {
+    background-color: var(--cor-fundo) !important;
+}
+
+[data-testid="stAlertContainer"] {
+    border: 1px solid var(--cor-borda);
+}
+
+[data-testid="stDataFrame"] {
+    background-color: var(--cor-card) !important;
 }
 
 /* --- Responsividade mobile/tablet (iPhone 11 e similares) --- */
@@ -191,7 +300,26 @@ COR_CONTACTADO = "#2DD4BF"
 
 
 def injetar_css():
-    st.markdown(CSS_DARK, unsafe_allow_html=True)
+    st.session_state.setdefault("tema_ui", "escuro")
+    tokens = TOKENS_CLARO if st.session_state["tema_ui"] == "claro" else TOKENS_ESCURO
+    st.markdown(tokens, unsafe_allow_html=True)
+    st.markdown(CSS_BASE, unsafe_allow_html=True)
+
+
+def logo_topo():
+    """Logo do topo (sidebar/cabeçalho): escura no tema escuro, clara no tema claro."""
+    return LOGO_LIGHT if st.session_state.get("tema_ui") == "claro" else LOGO_DARK
+
+
+def seletor_tema():
+    st.radio(
+        "Tema",
+        ["escuro", "claro"],
+        key="tema_ui",
+        horizontal=True,
+        label_visibility="collapsed",
+        format_func=lambda v: "🌙 Escuro" if v == "escuro" else "☀️ Claro",
+    )
 
 
 def imagem_base64(caminho):
@@ -224,7 +352,8 @@ def badge_topo_html(status, prioridade):
     return badge_prioridade_html(prioridade)
 
 
-def kpi_card_html(icone, valor, rotulo, cor_valor="#F5F7FA"):
+def kpi_card_html(icone, valor, rotulo, cor_valor=None):
+    cor_valor = cor_valor or "var(--cor-texto)"
     return (
         '<div class="kpi-card">'
         f'<div class="kpi-topo"><span class="kpi-icone">{icone}</span>'

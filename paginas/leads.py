@@ -64,8 +64,8 @@ leads_df = db.load_leads_from_db(busca_id=mapa_rotulo_para_id[rotulo_selecionado
 if leads_df.empty:
     with area_cabecalho:
         st.markdown(
-            f'<div style="font-size:1.5rem; font-weight:700; color:#F5F7FA;">{APP_NAME}</div>'
-            '<div style="color:#8B97AC; font-size:0.85rem; margin-top:2px;">'
+            f'<div style="font-size:1.5rem; font-weight:700; color:var(--cor-texto);">{APP_NAME}</div>'
+            '<div style="color:var(--cor-texto-secundario); font-size:0.85rem; margin-top:2px;">'
             "Qualifique contatos, trace itinerários por bairro e inicie abordagens via "
             "WhatsApp em um clique.</div>",
             unsafe_allow_html=True,
@@ -175,9 +175,9 @@ else:
                 if contexto_pill else ""
             )
             st.markdown(
-                '<div style="font-size:1.5rem; font-weight:700; color:#F5F7FA;">'
+                '<div style="font-size:1.5rem; font-weight:700; color:var(--cor-texto);">'
                 f"{APP_NAME}{pill_html}</div>"
-                '<div style="color:#8B97AC; font-size:0.85rem; margin-top:2px;">'
+                '<div style="color:var(--cor-texto-secundario); font-size:0.85rem; margin-top:2px;">'
                 "Qualifique contatos, trace itinerários por bairro e inicie abordagens via "
                 "WhatsApp em um clique.</div>",
                 unsafe_allow_html=True,

@@ -15,8 +15,8 @@ def exigir_login():
         '<div style="max-width:380px; margin:80px auto 0;">'
         '<div style="text-align:center; margin-bottom:20px;">'
         f'<img src="data:image/png;base64,{logo_b64}" style="height:68px; margin-bottom:10px;">'
-        f'<div style="font-weight:700; color:#F5F7FA; font-size:1.2rem;">{APP_NAME}</div>'
-        '<div style="color:#8B97AC; font-size:0.85rem;">Acesso restrito</div>'
+        f'<div style="font-weight:700; color:var(--cor-texto); font-size:1.2rem;">{APP_NAME}</div>'
+        '<div style="color:var(--cor-texto-secundario); font-size:0.85rem;">Acesso restrito</div>'
         "</div></div>",
         unsafe_allow_html=True,
     )

@@ -535,7 +535,7 @@ def _renderizar_cabecalho_extrato():
     for col, rotulo in zip(colunas, ["DATA", "DESCRIÇÃO", "TIPO", "CATEGORIA", "VALOR", "STATUS", "AÇÕES"]):
         with col:
             st.caption(f"**{rotulo}**")
-    st.markdown("<hr style='margin:2px 0 10px 0; border-color:#1F293D;'>", unsafe_allow_html=True)
+    st.markdown("<hr style='margin:2px 0 10px 0; border-color:var(--cor-borda);'>", unsafe_allow_html=True)
 
 
 def _renderizar_linha_extrato(linha, comissoes_por_id, despesas_rota_por_id, despesas_veiculo_por_id,
@@ -924,7 +924,10 @@ with st.container(key="fin_kpis"):
         )
     with kpi4:
         st.markdown(
-            kpi_card_html("🧾", _moeda(kpis_atual["custos_totais"]), "Custos (Rota + Veículo)", cor_valor="#8B97AC"),
+            kpi_card_html(
+                "🧾", _moeda(kpis_atual["custos_totais"]), "Custos (Rota + Veículo)",
+                cor_valor="var(--cor-texto-secundario)",
+            ),
             unsafe_allow_html=True,
         )
     with kpi5:

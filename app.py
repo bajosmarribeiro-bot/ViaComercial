@@ -2,7 +2,7 @@ import streamlit as st
 
 import auth
 import db
-from tema import APP_NAME, APP_SUBTITLE, LOGO_DARK, LOGO_ICON, injetar_css
+from tema import APP_NAME, APP_SUBTITLE, LOGO_ICON, injetar_css, logo_topo, seletor_tema
 
 st.set_page_config(
     page_title=f"{APP_NAME} — {APP_SUBTITLE}",
@@ -22,20 +22,21 @@ pagina_atual = st.navigation(
 )
 
 with st.sidebar:
-    st.image(str(LOGO_DARK), width=170)
+    st.image(str(logo_topo()), width=170)
     st.markdown(
-        f'<div style="font-size:0.72rem; color:#8B97AC; margin:-6px 0 18px 2px;">{APP_SUBTITLE}</div>',
+        f'<div style="font-size:0.72rem; color:var(--cor-texto-secundario); margin:-6px 0 18px 2px;">{APP_SUBTITLE}</div>',
         unsafe_allow_html=True,
     )
+    seletor_tema()
 
     st.page_link(pagina_leads, label="Leads", icon="📋")
     st.page_link(pagina_busca, label="Nova busca", icon="🔍")
     st.page_link(pagina_financeiro, label="Financeiro", icon="💰")
 
-    st.markdown("<hr style='border-color:#1F293D; margin:18px 0;'>", unsafe_allow_html=True)
+    st.markdown("<hr style='border-color:var(--cor-borda); margin:18px 0;'>", unsafe_allow_html=True)
     auth.botao_sair()
 
-    st.markdown("<hr style='border-color:#1F293D; margin:18px 0;'>", unsafe_allow_html=True)
+    st.markdown("<hr style='border-color:var(--cor-borda); margin:18px 0;'>", unsafe_allow_html=True)
 
     buscas_recentes = db.listar_buscas().head(5)
     if not buscas_recentes.empty:
@@ -44,14 +45,14 @@ with st.sidebar:
         st.markdown(
             '<div class="kpi-card" style="font-size:0.8rem;">'
             '<div style="color:#25D366;">● Última busca</div>'
-            f'<div style="color:#F5F7FA; font-weight:600; margin-top:4px;">{nome_ultima}</div>'
-            f'<div style="color:#8B97AC;">{linha["criado_em"]}</div>'
+            f'<div style="color:var(--cor-texto); font-weight:600; margin-top:4px;">{nome_ultima}</div>'
+            f'<div style="color:var(--cor-texto-secundario);">{linha["criado_em"]}</div>'
             "</div>",
             unsafe_allow_html=True,
         )
 
         st.markdown(
-            '<div style="font-size:0.78rem; color:#8B97AC; margin:14px 0 6px;">HISTÓRICO DE BUSCAS</div>',
+            '<div style="font-size:0.78rem; color:var(--cor-texto-secundario); margin:14px 0 6px;">HISTÓRICO DE BUSCAS</div>',
             unsafe_allow_html=True,
         )
         for linha in buscas_recentes.itertuples():
