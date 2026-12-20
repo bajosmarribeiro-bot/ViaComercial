@@ -28,6 +28,11 @@ findb.iniciar_tabelas()
 vdb.iniciar_tabelas()
 veiculo_atual = vdb.obter_ou_criar_veiculo_padrao()
 
+st.markdown(
+    "<style>[data-testid='stDialog'] > div > div { max-width: 900px; width: 92vw; }</style>",
+    unsafe_allow_html=True,
+)
+
 
 # --- helpers -----------------------------------------------------------
 
@@ -118,7 +123,7 @@ def _renderizar_alertas_veiculo():
 
 # --- modais de edição (um lançamento existente) -------------------------
 
-@st.dialog("Editar venda/comissão")
+@st.dialog("Editar venda/comissão", width="large")
 def _editar_comissao_dialog(linha):
     cliente_nome = st.text_input("Cliente", value=linha.cliente_nome or "")
     numero_pedido = st.text_input("Número do pedido", value=linha.numero_pedido or "")
@@ -158,7 +163,7 @@ def _editar_comissao_dialog(linha):
             st.rerun()
 
 
-@st.dialog("Editar despesa de rota")
+@st.dialog("Editar despesa de rota", width="large")
 def _editar_despesa_rota_dialog(linha, opcoes_categoria, opcoes_campanha, busca_atual_label):
     col_a, col_b = st.columns(2)
     categorias_lista = list(opcoes_categoria.keys())
@@ -196,7 +201,7 @@ def _editar_despesa_rota_dialog(linha, opcoes_categoria, opcoes_campanha, busca_
             st.rerun()
 
 
-@st.dialog("Editar abastecimento")
+@st.dialog("Editar abastecimento", width="large")
 def _editar_abastecimento_dialog(linha, opcoes_campanha, busca_atual_label):
     col_a, col_b = st.columns(2)
     with col_a:
@@ -233,7 +238,7 @@ def _editar_abastecimento_dialog(linha, opcoes_campanha, busca_atual_label):
             st.rerun()
 
 
-@st.dialog("Editar manutenção")
+@st.dialog("Editar manutenção", width="large")
 def _editar_manutencao_dialog(linha, opcoes_categoria_veiculo, opcoes_campanha, busca_atual_label):
     col_a, col_b = st.columns(2)
     with col_a:
@@ -323,14 +328,13 @@ def _limpar_campos_lote():
     st.session_state["nl_documento"] = ""
 
 
-def _fechar_modal_lancamento():
-    st.session_state["financeiro_modal_aberto"] = False
+def _limpar_estado_lancamento():
     for chave in list(st.session_state.keys()):
         if chave.startswith("nl_"):
             del st.session_state[chave]
 
 
-@st.dialog("➕ Novo Lançamento")
+@st.dialog("➕ Novo Lançamento", width="large")
 def modal_novo_lancamento():
     opcoes_campanha_base = _opcoes_campanha()
 
@@ -441,7 +445,7 @@ def modal_novo_lancamento():
 
     with col_cancelar:
         if st.button("Cancelar", use_container_width=True, key="nl_cancelar"):
-            _fechar_modal_lancamento()
+            _limpar_estado_lancamento()
             st.rerun()
 
     with col_salvar:
@@ -506,40 +510,59 @@ def modal_novo_lancamento():
 
                 if st.session_state.get("nl_lote"):
                     _limpar_campos_lote()
+                    st.rerun(scope="fragment")
                 else:
-                    _fechar_modal_lancamento()
-                st.rerun()
+                    _limpar_estado_lancamento()
+                    st.rerun()
 
 
 # --- visões secundárias ---------------------------------------------------
 
+CORES_TIPO = {"Entrada": "#25D366", "Saída": "#EF4444"}
+
+COLUNAS_EXTRATO = [1.1, 2.8, 0.9, 1.5, 1.3, 1.3, 1.8]
+
+
+def _badge_html(texto, cor):
+    return f"<span class='badge' style='color:{cor}; border-color:{cor}44;'>{texto}</span>"
+
+
+def _renderizar_cabecalho_extrato():
+    colunas = st.columns(COLUNAS_EXTRATO)
+    for col, rotulo in zip(colunas, ["DATA", "DESCRIÇÃO", "TIPO", "CATEGORIA", "VALOR", "STATUS", "AÇÕES"]):
+        with col:
+            st.caption(f"**{rotulo}**")
+    st.markdown("<hr style='margin:2px 0 10px 0; border-color:#1F293D;'>", unsafe_allow_html=True)
+
+
 def _renderizar_linha_extrato(linha, comissoes_por_id, despesas_rota_por_id, despesas_veiculo_por_id,
                                opcoes_categoria_despesa, opcoes_campanha, opcoes_categoria_veiculo):
     with st.container(border=True):
-        col_data, col_desc, col_valor, col_status, col_acoes = st.columns([1.3, 3.3, 1.5, 1.5, 2])
+        col_data, col_desc, col_tipo, col_categoria, col_valor, col_status, col_acoes = st.columns(
+            COLUNAS_EXTRATO
+        )
         with col_data:
-            st.caption("Data")
             st.write(linha.data)
         with col_desc:
             st.markdown(f"**{linha.descricao}**")
-            legenda = linha.categoria
             if linha.rota:
-                legenda += f" · 🗺️ {linha.rota}"
-            st.caption(legenda)
+                st.caption(f"🗺️ {linha.rota}")
+        with col_tipo:
+            cor_tipo = CORES_TIPO.get(linha.tipo, "#8B97AC")
+            st.markdown(_badge_html(linha.tipo, cor_tipo), unsafe_allow_html=True)
+        with col_categoria:
+            st.write(linha.categoria)
         with col_valor:
-            st.caption(linha.tipo)
-            cor = "#25D366" if linha.tipo == "Entrada" else "#EF4444"
+            cor_valor = "#25D366" if linha.tipo == "Entrada" else "#EF4444"
             sinal = "+" if linha.tipo == "Entrada" else "-"
             st.markdown(
-                f"<span style='color:{cor}; font-weight:600;'>{sinal}{_moeda(abs(linha.valor))}</span>",
+                f"<div style='text-align:right; color:{cor_valor}; font-weight:600;'>"
+                f"{sinal}{_moeda(abs(linha.valor))}</div>",
                 unsafe_allow_html=True,
             )
         with col_status:
             cor_status = CORES_STATUS.get(linha.status, "#8B97AC")
-            st.markdown(
-                f"<span class='badge' style='color:{cor_status}; border-color:{cor_status}44;'>{linha.status}</span>",
-                unsafe_allow_html=True,
-            )
+            st.markdown(_badge_html(linha.status, cor_status), unsafe_allow_html=True)
         with col_acoes:
             chave = f"{linha.tipo_origem}_{linha.id_origem}"
 
@@ -654,6 +677,7 @@ def _renderizar_extrato(comissoes_df, despesas_rota_df, despesas_veiculo_df):
     despesas_rota_por_id = {linha.id: linha for linha in despesas_rota_df.itertuples()}
     despesas_veiculo_por_id = {linha.id: linha for linha in despesas_veiculo_df.itertuples()}
 
+    _renderizar_cabecalho_extrato()
     for linha in extrato.itertuples():
         _renderizar_linha_extrato(
             linha, comissoes_por_id, despesas_rota_por_id, despesas_veiculo_por_id,
@@ -866,10 +890,7 @@ with col_meta:
 
 with col_novo:
     if st.button("➕ Novo Lançamento", type="primary", use_container_width=True):
-        st.session_state["financeiro_modal_aberto"] = True
-
-if st.session_state.get("financeiro_modal_aberto"):
-    modal_novo_lancamento()
+        modal_novo_lancamento()
 
 _renderizar_alertas_veiculo()
 
