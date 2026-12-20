@@ -127,6 +127,32 @@ def inserir_despesa_veiculo(veiculo_id, busca_id, categoria, data_lancamento, od
             _atualizar_odometro_se_maior(conn, veiculo_id, odometro_km)
 
 
+def atualizar_despesa_veiculo(despesa_id, busca_id, categoria, data_lancamento, odometro_km, litros,
+                               tanque_cheio, valor_total, proximo_km_alerta, descricao, rota_manual):
+    with db.conectar() as conn:
+        conn.execute(
+            """
+            UPDATE despesas_veiculo
+            SET busca_id = ?, categoria = ?, data_lancamento = ?, odometro_km = ?, litros = ?,
+                tanque_cheio = ?, valor_total = ?, proximo_km_alerta = ?, descricao = ?, rota_manual = ?
+            WHERE id = ?
+            """,
+            (
+                busca_id, categoria, data_lancamento,
+                float(odometro_km) if odometro_km else None,
+                float(litros) if litros else None,
+                int(bool(tanque_cheio)), float(valor_total),
+                float(proximo_km_alerta) if proximo_km_alerta else None,
+                descricao, rota_manual, int(despesa_id),
+            ),
+        )
+
+
+def excluir_despesa_veiculo(despesa_id):
+    with db.conectar() as conn:
+        conn.execute("DELETE FROM despesas_veiculo WHERE id = ?", (int(despesa_id),))
+
+
 def listar_despesas_veiculo(veiculo_id, mes=None, ano=None, categoria=None):
     query = "SELECT * FROM despesas_veiculo WHERE veiculo_id = ?"
     params = [veiculo_id]

@@ -218,6 +218,30 @@ def atualizar_status_comissao(comissao_id, status):
         conn.execute("UPDATE comissoes SET status = ? WHERE id = ?", (status, int(comissao_id)))
 
 
+def atualizar_comissao(comissao_id, cliente_nome, numero_pedido, valor_venda, percentual_comissao,
+                        data_venda, data_previsao_pgto, observacoes, status):
+    valor_comissao = round(float(valor_venda) * float(percentual_comissao) / 100, 2)
+    with db.conectar() as conn:
+        conn.execute(
+            """
+            UPDATE comissoes
+            SET cliente_nome = ?, numero_pedido = ?, valor_venda = ?, percentual_comissao = ?,
+                valor_comissao = ?, data_venda = ?, data_previsao_pgto = ?, observacoes = ?, status = ?
+            WHERE id = ?
+            """,
+            (
+                cliente_nome, numero_pedido, float(valor_venda), float(percentual_comissao),
+                valor_comissao, data_venda, data_previsao_pgto, observacoes, status, int(comissao_id),
+            ),
+        )
+    return valor_comissao
+
+
+def excluir_comissao(comissao_id):
+    with db.conectar() as conn:
+        conn.execute("DELETE FROM comissoes WHERE id = ?", (int(comissao_id),))
+
+
 def total_comissoes_recebidas_ate_dia(ano, mes, dia_limite):
     with db.conectar() as conn:
         linha = conn.execute(
@@ -267,6 +291,28 @@ def listar_despesas_rota(mes=None, ano=None, busca_id=None):
 def atualizar_pago_despesa_rota(despesa_id, pago):
     with db.conectar() as conn:
         conn.execute("UPDATE despesas_rota SET pago = ? WHERE id = ?", (int(bool(pago)), int(despesa_id)))
+
+
+def atualizar_despesa_rota(despesa_id, busca_id, categoria_id, categoria_nome, descricao, valor,
+                            data_despesa, pago, rota_manual):
+    with db.conectar() as conn:
+        conn.execute(
+            """
+            UPDATE despesas_rota
+            SET busca_id = ?, categoria_id = ?, categoria_nome = ?, descricao = ?, valor = ?,
+                data_despesa = ?, pago = ?, rota_manual = ?
+            WHERE id = ?
+            """,
+            (
+                busca_id, categoria_id, categoria_nome, descricao, float(valor),
+                data_despesa, int(bool(pago)), rota_manual, int(despesa_id),
+            ),
+        )
+
+
+def excluir_despesa_rota(despesa_id):
+    with db.conectar() as conn:
+        conn.execute("DELETE FROM despesas_rota WHERE id = ?", (int(despesa_id),))
 
 
 # --- KPIs e DRE -------------------------------------------------------------
