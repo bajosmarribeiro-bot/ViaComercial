@@ -1,3 +1,5 @@
+import sqlite3
+
 import pandas as pd
 
 import db
@@ -43,6 +45,14 @@ def iniciar_tabelas():
             )
             """
         )
+        colunas = {
+            linha["name"] for linha in conn.execute("PRAGMA table_info(despesas_veiculo)")
+        }
+        if "rota_manual" not in colunas:
+            try:
+                conn.execute("ALTER TABLE despesas_veiculo ADD COLUMN rota_manual TEXT")
+            except sqlite3.OperationalError:
+                pass
 
 
 def listar_veiculos():
@@ -78,39 +88,39 @@ def _atualizar_odometro_se_maior(conn, veiculo_id, km):
 
 
 def inserir_abastecimento(veiculo_id, busca_id, data_lancamento, odometro_km, litros,
-                           valor_total, tanque_cheio, descricao=None):
+                           valor_total, tanque_cheio, descricao=None, rota_manual=None):
     with db.conectar() as conn:
         conn.execute(
             """
             INSERT INTO despesas_veiculo
                 (veiculo_id, busca_id, categoria, data_lancamento, odometro_km, litros,
-                 tanque_cheio, valor_total, descricao)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 tanque_cheio, valor_total, descricao, rota_manual)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 veiculo_id, busca_id, CATEGORIA_COMBUSTIVEL, data_lancamento,
                 float(odometro_km), float(litros), int(bool(tanque_cheio)),
-                float(valor_total), descricao,
+                float(valor_total), descricao, rota_manual,
             ),
         )
         _atualizar_odometro_se_maior(conn, veiculo_id, odometro_km)
 
 
 def inserir_despesa_veiculo(veiculo_id, busca_id, categoria, data_lancamento, odometro_km,
-                             valor_total, proximo_km_alerta, descricao):
+                             valor_total, proximo_km_alerta, descricao, rota_manual=None):
     with db.conectar() as conn:
         conn.execute(
             """
             INSERT INTO despesas_veiculo
                 (veiculo_id, busca_id, categoria, data_lancamento, odometro_km,
-                 valor_total, proximo_km_alerta, descricao)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                 valor_total, proximo_km_alerta, descricao, rota_manual)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 veiculo_id, busca_id, categoria, data_lancamento,
                 float(odometro_km) if odometro_km else None,
                 float(valor_total), float(proximo_km_alerta) if proximo_km_alerta else None,
-                descricao,
+                descricao, rota_manual,
             ),
         )
         if odometro_km:

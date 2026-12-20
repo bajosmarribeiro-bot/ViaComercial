@@ -58,6 +58,22 @@ def _moeda(valor):
     return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def _mapa_campanhas():
+    return {
+        linha.id: (linha.nome_campanha or f"{linha.termo} - {linha.cidade}")
+        for linha in db.listar_buscas().itertuples()
+    }
+
+
+def _rota_label(linha, mapa_campanhas):
+    if pd.notna(getattr(linha, "busca_id", None)):
+        return mapa_campanhas.get(int(linha.busca_id))
+    rota_manual = getattr(linha, "rota_manual", None)
+    if pd.notna(rota_manual) and str(rota_manual).strip():
+        return rota_manual
+    return None
+
+
 def _renderizar_alertas_veiculo():
     alertas = vdb.obter_alertas(veiculo_atual["id"], veiculo_atual["odometro_atual"])
     for alerta in alertas:
@@ -250,10 +266,7 @@ def _renderizar_aba_despesas_rota(busca_id_filtro, despesas_df):
         st.info("Nenhuma despesa lançada neste período/campanha ainda.")
         return
 
-    mapa_busca_id_para_nome = {
-        linha.id: (linha.nome_campanha or f"{linha.termo} - {linha.cidade}")
-        for linha in db.listar_buscas().itertuples()
-    }
+    mapa_campanhas = _mapa_campanhas()
 
     for linha in despesas_df.itertuples():
         with st.container(border=True):
@@ -262,11 +275,7 @@ def _renderizar_aba_despesas_rota(busca_id_filtro, despesas_df):
                 st.markdown(f"**{linha.categoria_nome}**")
                 if linha.descricao:
                     st.caption(linha.descricao)
-                rota_label = None
-                if pd.notna(linha.busca_id):
-                    rota_label = mapa_busca_id_para_nome.get(int(linha.busca_id))
-                elif pd.notna(linha.rota_manual) and str(linha.rota_manual).strip():
-                    rota_label = linha.rota_manual
+                rota_label = _rota_label(linha, mapa_campanhas)
                 if rota_label:
                     st.caption(f"🗺️ {rota_label}")
             with col2:
@@ -304,7 +313,10 @@ def _renderizar_aba_veiculo(odometro_atual):
                 valor_total = st.number_input("Valor total (R$)", min_value=0.0, step=10.0, format="%.2f")
                 tanque_cheio = st.checkbox("Enchi o tanque completamente", value=True)
                 rotulo_campanha = st.selectbox(
-                    "Vincular a uma campanha/rota (opcional)", list(opcoes_campanha.keys()), key="campanha_abastecimento"
+                    "Campanha/rota cadastrada (opcional)", list(opcoes_campanha.keys()), key="campanha_abastecimento"
+                )
+                rota_manual = st.text_input(
+                    "Ou digite o nome da rota/viagem", key="rota_manual_abastecimento"
                 )
 
             enviado = st.form_submit_button("💾 Lançar abastecimento", type="primary", use_container_width=True)
@@ -322,12 +334,14 @@ def _renderizar_aba_veiculo(odometro_atual):
                         litros=litros,
                         valor_total=valor_total,
                         tanque_cheio=tanque_cheio,
+                        rota_manual=rota_manual.strip() or None,
                     )
                     st.toast("Abastecimento registrado!", icon="⛽")
                     st.rerun()
 
         abastecimentos = vdb.listar_despesas_veiculo(veiculo_atual["id"], categoria=vdb.CATEGORIA_COMBUSTIVEL)
         if not abastecimentos.empty:
+            mapa_campanhas = _mapa_campanhas()
             st.markdown("##### Últimos abastecimentos")
             for linha in abastecimentos.head(10).itertuples():
                 with st.container(border=True):
@@ -335,6 +349,9 @@ def _renderizar_aba_veiculo(odometro_atual):
                     with col1:
                         st.caption("Data / KM")
                         st.write(f"{linha.data_lancamento} — {linha.odometro_km:,.0f} km")
+                        rota_label = _rota_label(linha, mapa_campanhas)
+                        if rota_label:
+                            st.caption(f"🗺️ {rota_label}")
                     with col2:
                         st.caption("Litros")
                         st.write(f"{linha.litros:,.2f} L" + (" (cheio)" if linha.tanque_cheio else ""))
@@ -364,7 +381,10 @@ def _renderizar_aba_veiculo(odometro_atual):
                     help="Ex.: se a próxima revisão deve ser feita aos 50.000 km, digite 50000.",
                 )
                 rotulo_campanha = st.selectbox(
-                    "Vincular a uma campanha/rota (opcional)", list(opcoes_campanha.keys()), key="campanha_manutencao"
+                    "Campanha/rota cadastrada (opcional)", list(opcoes_campanha.keys()), key="campanha_manutencao"
+                )
+                rota_manual = st.text_input(
+                    "Ou digite o nome da rota/viagem", key="rota_manual_manutencao"
                 )
             descricao = st.text_area("Descrição", height=68)
 
@@ -382,6 +402,7 @@ def _renderizar_aba_veiculo(odometro_atual):
                         valor_total=valor_total,
                         proximo_km_alerta=proximo_alerta if proximo_alerta > 0 else None,
                         descricao=descricao,
+                        rota_manual=rota_manual.strip() or None,
                     )
                     st.toast("Manutenção registrada!", icon="🔧")
                     st.rerun()
@@ -389,6 +410,7 @@ def _renderizar_aba_veiculo(odometro_atual):
         manutencoes = vdb.listar_despesas_veiculo(veiculo_atual["id"])
         manutencoes = manutencoes[manutencoes["categoria"] != vdb.CATEGORIA_COMBUSTIVEL]
         if not manutencoes.empty:
+            mapa_campanhas = _mapa_campanhas()
             st.markdown("##### Últimas manutenções")
             for linha in manutencoes.head(10).itertuples():
                 with st.container(border=True):
@@ -397,6 +419,9 @@ def _renderizar_aba_veiculo(odometro_atual):
                         st.markdown(f"**{linha.categoria}**")
                         if linha.descricao:
                             st.caption(linha.descricao)
+                        rota_label = _rota_label(linha, mapa_campanhas)
+                        if rota_label:
+                            st.caption(f"🗺️ {rota_label}")
                     with col2:
                         st.caption("Data / KM")
                         km_texto = f"{linha.odometro_km:,.0f} km" if pd.notna(linha.odometro_km) else "—"
