@@ -1,9 +1,43 @@
+import sqlite3
+
 import pandas as pd
 
 import db
 
-STATUS_COMISSAO = ["A Receber", "Recebida", "Estornada"]
-CATEGORIAS_DESPESA = ["Combustível", "Pedágio", "Alimentação", "Hospedagem", "Outros"]
+STATUS_COMISSAO = ["Aguardando Faturamento", "A Receber", "Recebida", "Estornada"]
+STATUS_ABERTOS = ["Aguardando Faturamento", "A Receber"]
+CATEGORIAS_DESPESA_PADRAO = ["Combustível", "Pedágio", "Alimentação", "Hospedagem", "Outros"]
+CATEGORIAS_VEICULO_PADRAO = [
+    "Combustível", "Troca de Óleo", "Pneus", "Revisão / Mecânica",
+    "Pedágio", "Lavagem", "Seguro / IPVA", "Outros",
+]
+
+
+def _colunas(conn, tabela):
+    return {linha["name"] for linha in conn.execute(f"PRAGMA table_info({tabela})")}
+
+
+def _tabelas_existentes(conn):
+    return {
+        linha["name"] for linha in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+
+
+def _migrar_despesas_para_despesas_rota(conn):
+    """Versões antigas tinham uma tabela 'despesas' simples. Renomeia pra
+    'despesas_rota' preservando os dados, sem precisar recriar nada."""
+    if "despesas" in _tabelas_existentes(conn) and "despesas_rota" not in _tabelas_existentes(conn):
+        conn.execute("ALTER TABLE despesas RENAME TO despesas_rota")
+
+
+def _seed_categorias_padrao(conn):
+    existe = conn.execute("SELECT COUNT(*) AS qtd FROM categorias_financeiras").fetchone()["qtd"]
+    if existe:
+        return
+    linhas = [("Comissão de Venda", "receita")]
+    linhas += [(nome, "despesa") for nome in CATEGORIAS_DESPESA_PADRAO]
+    linhas += [(nome, "veiculo") for nome in CATEGORIAS_VEICULO_PADRAO]
+    conn.executemany("INSERT INTO categorias_financeiras (nome, tipo) VALUES (?, ?)", linhas)
 
 
 def iniciar_tabelas():
@@ -21,18 +55,21 @@ def iniciar_tabelas():
                 valor_comissao REAL NOT NULL,
                 data_venda TEXT NOT NULL,
                 data_previsao_pgto TEXT,
-                status TEXT NOT NULL DEFAULT 'A Receber',
+                status TEXT NOT NULL DEFAULT 'Aguardando Faturamento',
                 observacoes TEXT,
                 criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
             )
             """
         )
+
+        _migrar_despesas_para_despesas_rota(conn)
         conn.execute(
             """
-            CREATE TABLE IF NOT EXISTS despesas (
+            CREATE TABLE IF NOT EXISTS despesas_rota (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 busca_id INTEGER REFERENCES buscas(id),
-                categoria TEXT NOT NULL,
+                categoria_id INTEGER REFERENCES categorias_financeiras(id),
+                categoria_nome TEXT NOT NULL,
                 descricao TEXT,
                 valor REAL NOT NULL,
                 data_despesa TEXT NOT NULL,
@@ -41,10 +78,103 @@ def iniciar_tabelas():
             )
             """
         )
+        colunas_despesas_rota = _colunas(conn, "despesas_rota")
+        if "categoria" in colunas_despesas_rota and "categoria_nome" not in colunas_despesas_rota:
+            try:
+                conn.execute("ALTER TABLE despesas_rota RENAME COLUMN categoria TO categoria_nome")
+            except sqlite3.OperationalError:
+                pass
+        if "categoria_id" not in _colunas(conn, "despesas_rota"):
+            try:
+                conn.execute("ALTER TABLE despesas_rota ADD COLUMN categoria_id INTEGER")
+            except sqlite3.OperationalError:
+                pass
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS categorias_financeiras (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nome TEXT NOT NULL,
+                tipo TEXT NOT NULL,
+                ignorar_na_dre INTEGER NOT NULL DEFAULT 0,
+                criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+            )
+            """
+        )
+        _seed_categorias_padrao(conn)
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS metas_mensais (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ano_mes TEXT NOT NULL UNIQUE,
+                meta_faturamento REAL NOT NULL DEFAULT 0,
+                meta_comissao REAL NOT NULL DEFAULT 0,
+                criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+            )
+            """
+        )
+
+
+# --- categorias financeiras (plano de contas) --------------------------
+
+def listar_categorias(tipo=None):
+    query = "SELECT * FROM categorias_financeiras"
+    params = []
+    if tipo:
+        query += " WHERE tipo = ?"
+        params.append(tipo)
+    query += " ORDER BY nome"
+    with db.conectar() as conn:
+        return pd.read_sql_query(query, conn, params=params)
+
+
+def criar_categoria(nome, tipo, ignorar_na_dre=False):
+    with db.conectar() as conn:
+        conn.execute(
+            "INSERT INTO categorias_financeiras (nome, tipo, ignorar_na_dre) VALUES (?, ?, ?)",
+            (nome, tipo, int(bool(ignorar_na_dre))),
+        )
+
+
+def atualizar_ignorar_na_dre(categoria_id, ignorar_na_dre):
+    with db.conectar() as conn:
+        conn.execute(
+            "UPDATE categorias_financeiras SET ignorar_na_dre = ? WHERE id = ?",
+            (int(bool(ignorar_na_dre)), int(categoria_id)),
+        )
+
+
+# --- metas mensais -------------------------------------------------------
+
+def obter_meta(ano_mes):
+    with db.conectar() as conn:
+        linha = conn.execute("SELECT * FROM metas_mensais WHERE ano_mes = ?", (ano_mes,)).fetchone()
+        return dict(linha) if linha else None
+
+
+def salvar_meta(ano_mes, meta_faturamento, meta_comissao):
+    with db.conectar() as conn:
+        existente = conn.execute(
+            "SELECT id FROM metas_mensais WHERE ano_mes = ?", (ano_mes,)
+        ).fetchone()
+        if existente:
+            conn.execute(
+                "UPDATE metas_mensais SET meta_faturamento = ?, meta_comissao = ? WHERE ano_mes = ?",
+                (float(meta_faturamento), float(meta_comissao), ano_mes),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO metas_mensais (ano_mes, meta_faturamento, meta_comissao) VALUES (?, ?, ?)",
+                (ano_mes, float(meta_faturamento), float(meta_comissao)),
+            )
+
+
+# --- comissões ------------------------------------------------------------
 
 def inserir_comissao(lead_id, busca_id, cliente_nome, numero_pedido, valor_venda,
-                      percentual_comissao, data_venda, data_previsao_pgto, observacoes):
+                      percentual_comissao, data_venda, data_previsao_pgto, observacoes,
+                      status="Aguardando Faturamento"):
     valor_comissao = round(float(valor_venda) * float(percentual_comissao) / 100, 2)
     with db.conectar() as conn:
         conn.execute(
@@ -53,12 +183,12 @@ def inserir_comissao(lead_id, busca_id, cliente_nome, numero_pedido, valor_venda
                 (lead_id, busca_id, cliente_nome, numero_pedido, valor_venda,
                  percentual_comissao, valor_comissao, data_venda, data_previsao_pgto,
                  status, observacoes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'A Receber', ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 lead_id, busca_id, cliente_nome, numero_pedido, float(valor_venda),
                 float(percentual_comissao), valor_comissao, data_venda, data_previsao_pgto,
-                observacoes,
+                status, observacoes,
             ),
         )
     return valor_comissao
@@ -83,19 +213,36 @@ def atualizar_status_comissao(comissao_id, status):
         conn.execute("UPDATE comissoes SET status = ? WHERE id = ?", (status, int(comissao_id)))
 
 
-def inserir_despesa(busca_id, categoria, descricao, valor, data_despesa, pago):
+def total_comissoes_recebidas_ate_dia(ano, mes, dia_limite):
+    with db.conectar() as conn:
+        linha = conn.execute(
+            """
+            SELECT COALESCE(SUM(valor_comissao), 0) AS total FROM comissoes
+            WHERE status = 'Recebida'
+              AND strftime('%Y-%m', data_venda) = ?
+              AND CAST(strftime('%d', data_venda) AS INTEGER) <= ?
+            """,
+            (f"{ano:04d}-{mes:02d}", dia_limite),
+        ).fetchone()
+        return float(linha["total"])
+
+
+# --- despesas de rota -----------------------------------------------------
+
+def inserir_despesa_rota(busca_id, categoria_id, categoria_nome, descricao, valor, data_despesa, pago):
     with db.conectar() as conn:
         conn.execute(
             """
-            INSERT INTO despesas (busca_id, categoria, descricao, valor, data_despesa, pago)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO despesas_rota
+                (busca_id, categoria_id, categoria_nome, descricao, valor, data_despesa, pago)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (busca_id, categoria, descricao, float(valor), data_despesa, int(bool(pago))),
+            (busca_id, categoria_id, categoria_nome, descricao, float(valor), data_despesa, int(bool(pago))),
         )
 
 
-def listar_despesas(mes=None, ano=None, busca_id=None):
-    query = "SELECT * FROM despesas WHERE 1=1"
+def listar_despesas_rota(mes=None, ano=None, busca_id=None):
+    query = "SELECT * FROM despesas_rota WHERE 1=1"
     params = []
     if mes and ano:
         query += " AND strftime('%Y-%m', data_despesa) = ?"
@@ -108,25 +255,70 @@ def listar_despesas(mes=None, ano=None, busca_id=None):
         return pd.read_sql_query(query, conn, params=params)
 
 
-def atualizar_pago_despesa(despesa_id, pago):
+def atualizar_pago_despesa_rota(despesa_id, pago):
     with db.conectar() as conn:
-        conn.execute("UPDATE despesas SET pago = ? WHERE id = ?", (int(bool(pago)), int(despesa_id)))
+        conn.execute("UPDATE despesas_rota SET pago = ? WHERE id = ?", (int(bool(pago)), int(despesa_id)))
 
 
-def calcular_kpis(comissoes_df, despesas_df):
+# --- KPIs e DRE -------------------------------------------------------------
+
+def calcular_kpis(comissoes_df, despesas_rota_df, despesas_veiculo_df):
     if not comissoes_df.empty:
         validas = comissoes_df[comissoes_df["status"] != "Estornada"]
         total_vendas = validas["valor_venda"].sum()
-        a_receber = comissoes_df.loc[comissoes_df["status"] == "A Receber", "valor_comissao"].sum()
+        a_receber = comissoes_df.loc[
+            comissoes_df["status"].isin(STATUS_ABERTOS), "valor_comissao"
+        ].sum()
         recebidas = comissoes_df.loc[comissoes_df["status"] == "Recebida", "valor_comissao"].sum()
     else:
         total_vendas = a_receber = recebidas = 0.0
 
-    total_despesas = despesas_df["valor"].sum() if not despesas_df.empty else 0.0
+    custo_rota = despesas_rota_df["valor"].sum() if not despesas_rota_df.empty else 0.0
+    custo_veiculo = despesas_veiculo_df["valor_total"].sum() if not despesas_veiculo_df.empty else 0.0
+    custos_totais = custo_rota + custo_veiculo
 
     return {
         "total_vendas": float(total_vendas),
         "a_receber": float(a_receber),
         "recebidas": float(recebidas),
-        "saldo_liquido": float(recebidas - total_despesas),
+        "custos_totais": float(custos_totais),
+        "lucro_liquido": float(recebidas - custos_totais),
+    }
+
+
+def calcular_dre(comissoes_df, despesas_rota_df, despesas_veiculo_df, categorias_df):
+    """DRE gerencial: categorias marcadas como 'ignorar_na_dre' entram no
+    extrato/fluxo de caixa normalmente, mas ficam de fora dessa conta."""
+    receita = (
+        comissoes_df.loc[comissoes_df["status"] == "Recebida", "valor_comissao"].sum()
+        if not comissoes_df.empty else 0.0
+    )
+
+    ignoradas_rota = set(
+        categorias_df.loc[
+            (categorias_df["tipo"] == "despesa") & (categorias_df["ignorar_na_dre"] == 1), "nome"
+        ]
+    )
+    custo_rota = (
+        despesas_rota_df.loc[~despesas_rota_df["categoria_nome"].isin(ignoradas_rota), "valor"].sum()
+        if not despesas_rota_df.empty else 0.0
+    )
+
+    ignoradas_veiculo = set(
+        categorias_df.loc[
+            (categorias_df["tipo"] == "veiculo") & (categorias_df["ignorar_na_dre"] == 1), "nome"
+        ]
+    )
+    custo_veiculo = (
+        despesas_veiculo_df.loc[
+            ~despesas_veiculo_df["categoria"].isin(ignoradas_veiculo), "valor_total"
+        ].sum()
+        if not despesas_veiculo_df.empty else 0.0
+    )
+
+    return {
+        "receita": float(receita),
+        "custo_rota": float(custo_rota),
+        "custo_veiculo": float(custo_veiculo),
+        "lucro": float(receita - custo_rota - custo_veiculo),
     }

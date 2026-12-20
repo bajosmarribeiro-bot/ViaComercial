@@ -12,10 +12,9 @@ db.iniciar_banco()
 pagina_leads = st.Page("paginas/leads.py", title="Leads", icon="📋")
 pagina_busca = st.Page("paginas/nova_busca.py", title="Nova busca", icon="🔍")
 pagina_financeiro = st.Page("paginas/financeiro.py", title="Financeiro", icon="💰")
-pagina_veiculo = st.Page("paginas/veiculo.py", title="Veículo & Financeiro", icon="🚗")
 
 pagina_atual = st.navigation(
-    [pagina_leads, pagina_busca, pagina_financeiro, pagina_veiculo], position="hidden"
+    [pagina_leads, pagina_busca, pagina_financeiro], position="hidden"
 )
 
 with st.sidebar:
@@ -32,7 +31,6 @@ with st.sidebar:
     st.page_link(pagina_leads, label="Leads", icon="📋")
     st.page_link(pagina_busca, label="Nova busca", icon="🔍")
     st.page_link(pagina_financeiro, label="Financeiro", icon="💰")
-    st.page_link(pagina_veiculo, label="Veículo & Financeiro", icon="🚗")
 
     st.markdown("<hr style='border-color:#1F293D; margin:18px 0;'>", unsafe_allow_html=True)
     auth.botao_sair()

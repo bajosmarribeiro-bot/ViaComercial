@@ -45,6 +45,11 @@ def iniciar_tabelas():
         )
 
 
+def listar_veiculos():
+    with db.conectar() as conn:
+        return pd.read_sql_query("SELECT * FROM veiculos ORDER BY id", conn)
+
+
 def obter_ou_criar_veiculo_padrao():
     with db.conectar() as conn:
         linha = conn.execute("SELECT * FROM veiculos ORDER BY id LIMIT 1").fetchone()
