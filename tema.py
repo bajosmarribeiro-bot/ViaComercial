@@ -63,6 +63,10 @@ CSS_BASE = """
     visibility: hidden;
 }
 
+[data-testid="stHeader"] {
+    background-color: var(--cor-fundo) !important;
+}
+
 section[data-testid="stSidebar"] {
     background-color: var(--cor-sidebar);
     border-right: 1px solid var(--cor-borda);
@@ -79,6 +83,10 @@ div[data-testid="stExpander"] details {
     background-color: var(--cor-expander);
     border: 1px solid var(--cor-borda);
     border-radius: 12px;
+}
+
+div[data-testid="stExpander"] details summary {
+    background-color: var(--cor-expander) !important;
 }
 
 .lead-card-nome {
@@ -143,6 +151,13 @@ div[data-testid="stPills"] label {
 /* indicador nativo de rádio/checkbox acompanha o tema */
 input[type="radio"], input[type="checkbox"] {
     accent-color: var(--cor-acento-2);
+}
+
+/* caixa desenhada do st.checkbox quando desmarcada (não é um
+   <input> nativo, então accent-color sozinho não alcança) */
+[data-testid="stCheckbox"] label:has(input:not(:checked)) > div:not([data-testid]) {
+    background-color: var(--cor-input-bg) !important;
+    border: 1px solid var(--cor-borda) !important;
 }
 
 /* texto padrão do app acompanha o tema (inclui diálogos/popovers,
@@ -311,14 +326,21 @@ def logo_topo():
     return LOGO_LIGHT if st.session_state.get("tema_ui") == "claro" else LOGO_DARK
 
 
+def _corrigir_tema_vazio():
+    """Evita ficar sem tema selecionado se o usuário clicar de novo
+    na opção já ativa (st.segmented_control permite desmarcar)."""
+    if st.session_state.get("tema_ui") is None:
+        st.session_state["tema_ui"] = "escuro"
+
+
 def seletor_tema():
-    st.radio(
+    st.segmented_control(
         "Tema",
         ["escuro", "claro"],
         key="tema_ui",
-        horizontal=True,
         label_visibility="collapsed",
         format_func=lambda v: "🌙 Escuro" if v == "escuro" else "☀️ Claro",
+        on_change=_corrigir_tema_vazio,
     )
 
 

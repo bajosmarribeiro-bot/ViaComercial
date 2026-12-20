@@ -289,7 +289,7 @@ def _editar_manutencao_dialog(linha, opcoes_categoria_veiculo, opcoes_campanha, 
 
 # --- modal de meta -------------------------------------------------------
 
-@st.dialog("Configurar meta do mês")
+@st.dialog("Configurar meta do mês", width="large")
 def _configurar_meta_dialog(ano_mes, meta_atual):
     meta_fat = st.number_input(
         "Meta de faturamento (R$)", min_value=0.0,
@@ -870,6 +870,12 @@ rotulos_periodo = list(opcoes_periodo_atual.keys())
 col_titulo, col_meta, col_periodo, col_novo = st.columns([1.6, 2.6, 1.6, 1.6])
 with col_titulo:
     st.markdown("### 💰 Financeiro")
+    st.markdown(
+        '<span class="badge" style="color:var(--cor-acento-2); '
+        'border-color:var(--cor-acento-2)44; margin-top:-10px; display:inline-block;">'
+        "Gestão Financeira</span>",
+        unsafe_allow_html=True,
+    )
 with col_periodo:
     rotulo_periodo_sel = st.selectbox("Período", rotulos_periodo, label_visibility="collapsed")
 ano_sel, mes_sel = opcoes_periodo_atual[rotulo_periodo_sel]
