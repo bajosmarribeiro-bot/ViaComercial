@@ -341,6 +341,68 @@ def calcular_kpis(comissoes_df, despesas_rota_df, despesas_veiculo_df):
     }
 
 
+def montar_extrato(comissoes_df, despesas_rota_df, despesas_veiculo_df):
+    """Lê comissões, despesas de rota e despesas de veículo e devolve um
+    único extrato ordenado por data, pra ser o protagonista da tela."""
+    colunas = ["data", "descricao", "tipo", "categoria", "rota", "valor", "status",
+               "tipo_origem", "id_origem", "veiculo_id"]
+
+    mapa_campanhas = {
+        linha.id: (linha.nome_campanha or f"{linha.termo} - {linha.cidade}")
+        for linha in db.listar_buscas().itertuples()
+    }
+
+    def _rota(busca_id, rota_manual=None):
+        if pd.notna(busca_id):
+            return mapa_campanhas.get(int(busca_id))
+        if rota_manual is not None and pd.notna(rota_manual) and str(rota_manual).strip():
+            return rota_manual
+        return None
+
+    linhas = []
+    for linha in comissoes_df.itertuples():
+        status = (
+            "Pago" if linha.status == "Recebida"
+            else ("Estornada" if linha.status == "Estornada" else linha.status)
+        )
+        descricao = linha.cliente_nome or "Cliente avulso"
+        if linha.numero_pedido:
+            descricao += f" (Pedido #{linha.numero_pedido})"
+        linhas.append({
+            "data": linha.data_venda, "descricao": descricao, "tipo": "Entrada",
+            "categoria": "Comissão de Venda", "rota": _rota(linha.busca_id),
+            "valor": linha.valor_comissao, "status": status,
+            "tipo_origem": "comissao", "id_origem": linha.id, "veiculo_id": None,
+        })
+
+    for linha in despesas_rota_df.itertuples():
+        linhas.append({
+            "data": linha.data_despesa, "descricao": linha.descricao or linha.categoria_nome,
+            "tipo": "Saída", "categoria": linha.categoria_nome,
+            "rota": _rota(linha.busca_id, getattr(linha, "rota_manual", None)),
+            "valor": -linha.valor, "status": "Pago" if linha.pago else "A Pagar",
+            "tipo_origem": "despesa_rota", "id_origem": linha.id, "veiculo_id": None,
+        })
+
+    for linha in despesas_veiculo_df.itertuples():
+        linhas.append({
+            "data": linha.data_lancamento, "descricao": linha.descricao or linha.categoria,
+            "tipo": "Saída", "categoria": linha.categoria,
+            "rota": _rota(linha.busca_id, getattr(linha, "rota_manual", None)),
+            "valor": -linha.valor_total, "status": "Pago",
+            "tipo_origem": "despesa_veiculo", "id_origem": linha.id,
+            "veiculo_id": linha.veiculo_id,
+        })
+
+    if not linhas:
+        return pd.DataFrame(columns=colunas)
+
+    extrato = pd.DataFrame(linhas)
+    extrato["data_ordenacao"] = pd.to_datetime(extrato["data"], errors="coerce")
+    extrato = extrato.sort_values("data_ordenacao", ascending=False).drop(columns="data_ordenacao")
+    return extrato.reset_index(drop=True)
+
+
 def calcular_dre(comissoes_df, despesas_rota_df, despesas_veiculo_df, categorias_df):
     """DRE gerencial: categorias marcadas como 'ignorar_na_dre' entram no
     extrato/fluxo de caixa normalmente, mas ficam de fora dessa conta."""

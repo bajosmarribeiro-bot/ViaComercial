@@ -14,11 +14,22 @@ MESES_PT = [
     "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
     "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
 ]
+MESES_ABREV = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
+
+CORES_STATUS = {
+    "Pago": "#25D366",
+    "A Receber": "#F59E0B",
+    "Aguardando Faturamento": "#60A5FA",
+    "A Pagar": "#EF4444",
+    "Estornada": "#8B97AC",
+}
 
 findb.iniciar_tabelas()
 vdb.iniciar_tabelas()
 veiculo_atual = vdb.obter_ou_criar_veiculo_padrao()
 
+
+# --- helpers -----------------------------------------------------------
 
 def _formatar_periodo(ano, mes):
     return f"{MESES_PT[mes - 1]}/{ano}"
@@ -39,9 +50,12 @@ def _opcoes_periodo():
             for data_item in datas:
                 periodos.add((data_item.year, data_item.month))
     periodos = sorted(periodos, reverse=True)
-    opcoes = {"Todos os períodos": (None, None)}
+    opcoes = {}
+    hoje = date.today()
+    opcoes[_formatar_periodo(hoje.year, hoje.month)] = (hoje.year, hoje.month)
     for ano, mes in periodos:
-        opcoes[_formatar_periodo(ano, mes)] = (ano, mes)
+        opcoes.setdefault(_formatar_periodo(ano, mes), (ano, mes))
+    opcoes["Todos os períodos"] = (None, None)
     return opcoes
 
 
@@ -54,24 +68,15 @@ def _opcoes_campanha():
     return opcoes
 
 
+def _opcoes_conta():
+    opcoes = {"Todas as contas": None}
+    for linha in vdb.listar_veiculos().itertuples():
+        opcoes[linha.nome] = linha.id
+    return opcoes
+
+
 def _moeda(valor):
     return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
-def _mapa_campanhas():
-    return {
-        linha.id: (linha.nome_campanha or f"{linha.termo} - {linha.cidade}")
-        for linha in db.listar_buscas().itertuples()
-    }
-
-
-def _rota_label(linha, mapa_campanhas):
-    if pd.notna(getattr(linha, "busca_id", None)):
-        return mapa_campanhas.get(int(linha.busca_id))
-    rota_manual = getattr(linha, "rota_manual", None)
-    if pd.notna(rota_manual) and str(rota_manual).strip():
-        return rota_manual
-    return None
 
 
 def _rotulo_campanha_atual(busca_id, opcoes_campanha):
@@ -85,22 +90,33 @@ def _rotulo_campanha_atual(busca_id, opcoes_campanha):
 def _confirmar_exclusao(chave, ao_confirmar):
     chave_estado = f"confirmar_excluir_{chave}"
     if st.session_state.get(chave_estado):
-        st.warning("Excluir este lançamento? Essa ação não pode ser desfeita.")
+        st.warning("Excluir? Não pode ser desfeito.")
         col_sim, col_nao = st.columns(2)
         with col_sim:
-            if st.button("Sim, excluir", key=f"sim_{chave}", type="primary", use_container_width=True):
+            if st.button("Sim", key=f"sim_{chave}", type="primary", use_container_width=True):
                 ao_confirmar()
                 st.session_state[chave_estado] = False
                 st.rerun()
         with col_nao:
-            if st.button("Cancelar", key=f"nao_{chave}", use_container_width=True):
+            if st.button("Não", key=f"nao_{chave}", use_container_width=True):
                 st.session_state[chave_estado] = False
                 st.rerun()
     else:
-        if st.button("🗑️ Excluir", key=f"excluir_{chave}", use_container_width=True):
+        if st.button("🗑️", key=f"excluir_{chave}", use_container_width=True, help="Excluir"):
             st.session_state[chave_estado] = True
             st.rerun()
 
+
+def _renderizar_alertas_veiculo():
+    alertas = vdb.obter_alertas(veiculo_atual["id"], veiculo_atual["odometro_atual"])
+    for alerta in alertas:
+        if alerta["nivel"] == "vermelho":
+            st.error(f"🔴 **{alerta['categoria']}** vencida! Já passou {abs(alerta['faltam']):,.0f} km do previsto.")
+        else:
+            st.warning(f"🟡 **{alerta['categoria']}** se aproximando: faltam {alerta['faltam']:,.0f} km.")
+
+
+# --- modais de edição (um lançamento existente) -------------------------
 
 @st.dialog("Editar venda/comissão")
 def _editar_comissao_dialog(linha):
@@ -264,429 +280,322 @@ def _editar_manutencao_dialog(linha, opcoes_categoria_veiculo, opcoes_campanha, 
             st.rerun()
 
 
-def _renderizar_alertas_veiculo():
-    alertas = vdb.obter_alertas(veiculo_atual["id"], veiculo_atual["odometro_atual"])
-    for alerta in alertas:
-        if alerta["nivel"] == "vermelho":
-            st.error(f"🔴 **{alerta['categoria']}** vencida! Já passou {abs(alerta['faltam']):,.0f} km do previsto.")
-        else:
-            st.warning(f"🟡 **{alerta['categoria']}** se aproximando: faltam {alerta['faltam']:,.0f} km.")
+# --- modal de meta -------------------------------------------------------
 
-
-def _renderizar_regua_meta():
-    hoje = date.today()
-    ano_mes_atual = f"{hoje.year:04d}-{hoje.month:02d}"
-    meta = findb.obter_meta(ano_mes_atual)
-    comissoes_mes_atual = findb.listar_comissoes(mes=hoje.month, ano=hoje.year)
-    recebido_mes = (
-        comissoes_mes_atual.loc[comissoes_mes_atual["status"] == "Recebida", "valor_comissao"].sum()
-        if not comissoes_mes_atual.empty else 0.0
+@st.dialog("Configurar meta do mês")
+def _configurar_meta_dialog(ano_mes, meta_atual):
+    meta_fat = st.number_input(
+        "Meta de faturamento (R$)", min_value=0.0,
+        value=float(meta_atual["meta_faturamento"]) if meta_atual else 0.0, step=500.0,
     )
-
-    with st.expander(f"🎯 Meta de {_formatar_periodo(hoje.year, hoje.month)}", expanded=True):
-        col_form, col_info = st.columns([1, 2])
-        with col_form:
-            with st.form("form_meta"):
-                meta_fat = st.number_input(
-                    "Meta de faturamento (R$)", min_value=0.0,
-                    value=float(meta["meta_faturamento"]) if meta else 0.0, step=500.0,
-                )
-                meta_com = st.number_input(
-                    "Meta de comissão (R$)", min_value=0.0,
-                    value=float(meta["meta_comissao"]) if meta else 0.0, step=100.0,
-                )
-                if st.form_submit_button("💾 Salvar meta do mês", use_container_width=True):
-                    findb.salvar_meta(ano_mes_atual, meta_fat, meta_com)
-                    st.toast("Meta salva!", icon="🎯")
-                    st.rerun()
-
-        with col_info:
-            if meta and meta["meta_comissao"] > 0:
-                pct = recebido_mes / meta["meta_comissao"]
-                falta = max(meta["meta_comissao"] - recebido_mes, 0)
-                st.progress(min(pct, 1.0))
-                st.caption(f"{pct * 100:.0f}% da meta de comissão atingido — faltam {_moeda(falta)}")
-
-                dias_passados = hoje.day
-                dias_no_mes = calendar.monthrange(hoje.year, hoje.month)[1]
-                projecao = recebido_mes / dias_passados * dias_no_mes if dias_passados else recebido_mes
-                st.caption(f"📈 Projeção pro fim do mês (run rate): {_moeda(projecao)}")
-
-                mes_anterior = hoje.month - 1 or 12
-                ano_anterior = hoje.year if hoje.month > 1 else hoje.year - 1
-                total_mes_anterior = findb.total_comissoes_recebidas_ate_dia(ano_anterior, mes_anterior, dias_passados)
-                diferenca = recebido_mes - total_mes_anterior
-                seta = "🔼" if diferenca >= 0 else "🔽"
-                st.caption(
-                    f"{seta} Mesmo período do mês passado: {_moeda(total_mes_anterior)} "
-                    f"(diferença: {_moeda(diferenca)})"
-                )
-            else:
-                st.info("Defina uma meta de comissão acima pra acompanhar o progresso do mês.")
-
-
-def _renderizar_aba_comissoes(busca_id_filtro, comissoes_df):
-    todos_leads = db.load_leads_from_db(busca_id_filtro)
-    opcoes_lead = {"Nenhum (cliente avulso)": None}
-    for linha in todos_leads.itertuples():
-        if linha.nome:
-            opcoes_lead[f"{linha.nome} (lead #{linha.id})"] = linha.id
-
-    with st.form("form_nova_comissao", clear_on_submit=True):
-        st.markdown("##### Lançar nova venda")
-        col_a, col_b = st.columns(2)
-        with col_a:
-            rotulo_lead = st.selectbox("Cliente (lead extraído)", list(opcoes_lead.keys()))
-            numero_pedido = st.text_input("Número do pedido")
-            valor_venda = st.number_input("Valor da venda (R$)", min_value=0.0, step=50.0, format="%.2f")
-        with col_b:
-            percentual = st.number_input(
-                "% de comissão", min_value=0.0, max_value=100.0, value=5.0, step=0.5, format="%.2f"
-            )
-            data_venda = st.date_input("Data da venda", value=date.today())
-            data_previsao = st.date_input("Previsão de pagamento", value=date.today())
-        observacoes = st.text_area("Observações", height=70)
-
-        enviado = st.form_submit_button("💾 Lançar venda", type="primary", use_container_width=True)
-        if enviado:
-            lead_id = opcoes_lead[rotulo_lead]
-            cliente_nome = rotulo_lead.split(" (lead #")[0] if lead_id else "Cliente avulso"
-            valor_comissao = findb.inserir_comissao(
-                lead_id=lead_id,
-                busca_id=busca_id_filtro,
-                cliente_nome=cliente_nome,
-                numero_pedido=numero_pedido,
-                valor_venda=valor_venda,
-                percentual_comissao=percentual,
-                data_venda=data_venda.isoformat(),
-                data_previsao_pgto=data_previsao.isoformat(),
-                observacoes=observacoes,
-            )
-            st.toast(f"Venda lançada! Comissão calculada: {_moeda(valor_comissao)}", icon="💾")
+    meta_com = st.number_input(
+        "Meta de comissão (R$)", min_value=0.0,
+        value=float(meta_atual["meta_comissao"]) if meta_atual else 0.0, step=100.0,
+    )
+    col_a, col_b = st.columns(2)
+    with col_a:
+        if st.button("💾 Salvar", type="primary", use_container_width=True, key="salvar_meta"):
+            findb.salvar_meta(ano_mes, meta_fat, meta_com)
+            st.toast("Meta salva!", icon="🎯")
+            st.rerun()
+    with col_b:
+        if st.button("Cancelar", use_container_width=True, key="cancelar_meta"):
             st.rerun()
 
-    st.markdown("##### Vendas lançadas")
-    if comissoes_df.empty:
-        st.info("Nenhuma venda lançada neste período/campanha ainda.")
-        return
 
-    hoje = date.today()
-    vencidas = comissoes_df[
-        (comissoes_df["status"] == "A Receber")
-        & (pd.to_datetime(comissoes_df["data_previsao_pgto"], errors="coerce").dt.date < hoje)
-    ]
-    estornadas = comissoes_df[comissoes_df["status"] == "Estornada"]
-    if not vencidas.empty or not estornadas.empty:
-        st.caption(
-            f"⚠️ Inadimplência: {len(vencidas)} comissão(ões) vencida(s), somando {_moeda(vencidas['valor_comissao'].sum())}. "
-            f"Estornos: {len(estornadas)}, somando {_moeda(estornadas['valor_comissao'].sum())}."
-        )
+# --- modal de novo lançamento --------------------------------------------
 
-    for linha in comissoes_df.itertuples():
-        with st.container(border=True):
-            col1, col2, col3, col4, col5 = st.columns([3, 2, 2, 2, 2])
-            with col1:
-                st.markdown(f"**{linha.cliente_nome or 'Cliente avulso'}**")
-                if linha.numero_pedido:
-                    st.caption(f"Pedido #{linha.numero_pedido}")
-            with col2:
-                st.caption("Venda")
-                st.write(_moeda(linha.valor_venda))
-            with col3:
-                st.caption(f"Comissão ({linha.percentual_comissao:.1f}%)")
-                st.write(_moeda(linha.valor_comissao))
-            with col4:
-                if linha.status == "Aguardando Faturamento":
-                    if st.button("📄 Faturar", key=f"faturar_{linha.id}", use_container_width=True):
-                        findb.atualizar_status_comissao(linha.id, "A Receber")
-                        st.rerun()
-                elif linha.status == "A Receber":
-                    if st.button("✅ Marcar recebida", key=f"receber_{linha.id}", use_container_width=True):
-                        findb.atualizar_status_comissao(linha.id, "Recebida")
-                        st.rerun()
-                else:
-                    cor = "#25D366" if linha.status == "Recebida" else "#8B97AC"
-                    st.markdown(
-                        f"<span style='color:{cor}; font-weight:600;'>{linha.status}</span>",
-                        unsafe_allow_html=True,
-                    )
-                if linha.status != "Estornada":
-                    if st.button("↩️ Estornar", key=f"estornar_{linha.id}", use_container_width=True):
-                        findb.atualizar_status_comissao(linha.id, "Estornada")
-                        st.rerun()
-            with col5:
-                if st.button("✏️ Editar", key=f"editar_comissao_{linha.id}", use_container_width=True):
-                    _editar_comissao_dialog(linha)
-                _confirmar_exclusao(
-                    f"comissao_{linha.id}", lambda linha=linha: findb.excluir_comissao(linha.id)
-                )
-
-
-def _renderizar_aba_despesas_rota(busca_id_filtro, despesas_df):
+@st.dialog("➕ Novo Lançamento")
+def _novo_lancamento_dialog(busca_id_padrao):
+    tipo = st.radio(
+        "Tipo de lançamento",
+        ["💼 Comissão / Venda", "🧾 Despesa de Rota", "🚗 Veículo"],
+        horizontal=True,
+    )
+    st.markdown("---")
     opcoes_campanha = _opcoes_campanha()
-    categorias_despesa = findb.listar_categorias(tipo="despesa")
-    opcoes_categoria = {linha.nome: linha.id for linha in categorias_despesa.itertuples()}
 
-    with st.form("form_nova_despesa_rota", clear_on_submit=True):
-        st.markdown("##### Lançar despesa de rota")
-        col_a, col_b = st.columns(2)
-        with col_a:
+    if tipo == "💼 Comissão / Venda":
+        todos_leads = db.load_leads_from_db(busca_id_padrao)
+        opcoes_lead = {"Nenhum (cliente avulso)": None}
+        for linha in todos_leads.itertuples():
+            if linha.nome:
+                opcoes_lead[f"{linha.nome} (lead #{linha.id})"] = linha.id
+
+        with st.form("form_nova_comissao", clear_on_submit=True):
+            rotulo_lead = st.selectbox("Cliente (lead extraído)", list(opcoes_lead.keys()))
+            numero_pedido = st.text_input("Número do pedido")
+            col_a, col_b = st.columns(2)
+            with col_a:
+                valor_venda = st.number_input("Valor da venda (R$)", min_value=0.0, step=50.0, format="%.2f")
+                data_venda = st.date_input("Data da venda", value=date.today())
+            with col_b:
+                percentual = st.number_input(
+                    "% de comissão", min_value=0.0, max_value=100.0, value=5.0, step=0.5, format="%.2f"
+                )
+                data_previsao = st.date_input("Previsão de pagamento", value=date.today())
+            observacoes = st.text_area("Observações", height=68)
+
+            if st.form_submit_button("💾 Lançar venda", type="primary", use_container_width=True):
+                lead_id = opcoes_lead[rotulo_lead]
+                cliente_nome = rotulo_lead.split(" (lead #")[0] if lead_id else "Cliente avulso"
+                valor_comissao = findb.inserir_comissao(
+                    lead_id=lead_id, busca_id=busca_id_padrao, cliente_nome=cliente_nome,
+                    numero_pedido=numero_pedido, valor_venda=valor_venda, percentual_comissao=percentual,
+                    data_venda=data_venda.isoformat(), data_previsao_pgto=data_previsao.isoformat(),
+                    observacoes=observacoes,
+                )
+                st.toast(f"Venda lançada! Comissão: {_moeda(valor_comissao)}", icon="💾")
+                st.rerun()
+
+    elif tipo == "🧾 Despesa de Rota":
+        categorias_despesa = findb.listar_categorias(tipo="despesa")
+        opcoes_categoria = {linha.nome: linha.id for linha in categorias_despesa.itertuples()}
+
+        with st.form("form_nova_despesa_rota", clear_on_submit=True):
             rotulo_categoria = st.selectbox("Categoria", list(opcoes_categoria.keys()))
-            valor = st.number_input("Valor (R$)", min_value=0.0, step=10.0, format="%.2f")
-            data_despesa = st.date_input("Data da despesa", value=date.today())
-        with col_b:
-            rotulo_campanha = st.selectbox("Campanha/rota cadastrada (opcional)", list(opcoes_campanha.keys()))
-            rota_manual = st.text_input(
-                "Ou digite o nome da rota/viagem (se não tiver campanha cadastrada)"
-            )
+            col_a, col_b = st.columns(2)
+            with col_a:
+                valor = st.number_input("Valor (R$)", min_value=0.0, step=10.0, format="%.2f")
+                data_despesa = st.date_input("Data da despesa", value=date.today())
+            with col_b:
+                rotulo_campanha = st.selectbox("Campanha/rota cadastrada (opcional)", list(opcoes_campanha.keys()))
+                rota_manual = st.text_input("Ou nome da rota/viagem")
             descricao = st.text_input("Descrição")
             pago = st.checkbox("Já foi pago")
 
-        enviado = st.form_submit_button("💾 Lançar despesa", type="primary", use_container_width=True)
-        if enviado:
-            findb.inserir_despesa_rota(
-                busca_id=opcoes_campanha[rotulo_campanha],
-                categoria_id=opcoes_categoria[rotulo_categoria],
-                categoria_nome=rotulo_categoria,
-                descricao=descricao,
-                valor=valor,
-                data_despesa=data_despesa.isoformat(),
-                pago=pago,
-                rota_manual=rota_manual.strip() or None,
-            )
-            st.toast("Despesa lançada!", icon="🧾")
-            st.rerun()
+            if st.form_submit_button("💾 Lançar despesa", type="primary", use_container_width=True):
+                findb.inserir_despesa_rota(
+                    busca_id=opcoes_campanha[rotulo_campanha],
+                    categoria_id=opcoes_categoria[rotulo_categoria], categoria_nome=rotulo_categoria,
+                    descricao=descricao, valor=valor, data_despesa=data_despesa.isoformat(),
+                    pago=pago, rota_manual=rota_manual.strip() or None,
+                )
+                st.toast("Despesa lançada!", icon="🧾")
+                st.rerun()
 
-    st.markdown("##### Despesas lançadas")
-    if despesas_df.empty:
-        st.info("Nenhuma despesa lançada neste período/campanha ainda.")
+    else:
+        categorias_veiculo = findb.listar_categorias(tipo="veiculo")
+        opcoes_categoria_veiculo = [linha.nome for linha in categorias_veiculo.itertuples()]
+        categoria_veiculo = st.selectbox(
+            "Categoria do gasto", opcoes_categoria_veiculo,
+            index=opcoes_categoria_veiculo.index(vdb.CATEGORIA_COMBUSTIVEL)
+            if vdb.CATEGORIA_COMBUSTIVEL in opcoes_categoria_veiculo else 0,
+        )
+        eh_combustivel = categoria_veiculo == vdb.CATEGORIA_COMBUSTIVEL
+
+        if eh_combustivel:
+            with st.form("form_abastecimento_modal", clear_on_submit=True):
+                col_a, col_b = st.columns(2)
+                with col_a:
+                    data_lancamento = st.date_input("Data", value=date.today())
+                    odometro_km = st.number_input(
+                        "KM atual no painel", min_value=0.0, value=float(veiculo_atual["odometro_atual"]), step=1.0
+                    )
+                    litros = st.number_input("Litros abastecidos", min_value=0.0, step=1.0, format="%.2f")
+                with col_b:
+                    valor_total = st.number_input("Valor total (R$)", min_value=0.0, step=10.0, format="%.2f")
+                    tanque_cheio = st.checkbox("Enchi o tanque completamente", value=True)
+                    rotulo_campanha = st.selectbox("Campanha/rota (opcional)", list(opcoes_campanha.keys()))
+                rota_manual = st.text_input("Ou nome da rota/viagem")
+
+                if st.form_submit_button("💾 Lançar abastecimento", type="primary", use_container_width=True):
+                    if odometro_km < veiculo_atual["odometro_atual"]:
+                        st.error(
+                            f"O KM informado é menor que o odômetro atual ({veiculo_atual['odometro_atual']:,.0f} km)."
+                        )
+                    elif litros <= 0 or valor_total <= 0:
+                        st.error("Preencha os litros e o valor total.")
+                    else:
+                        vdb.inserir_abastecimento(
+                            veiculo_id=veiculo_atual["id"], busca_id=opcoes_campanha[rotulo_campanha],
+                            data_lancamento=data_lancamento.isoformat(), odometro_km=odometro_km,
+                            litros=litros, valor_total=valor_total, tanque_cheio=tanque_cheio,
+                            rota_manual=rota_manual.strip() or None,
+                        )
+                        st.toast("Abastecimento registrado!", icon="⛽")
+                        st.rerun()
+        else:
+            with st.form("form_manutencao_modal", clear_on_submit=True):
+                col_a, col_b = st.columns(2)
+                with col_a:
+                    data_lancamento = st.date_input("Data", value=date.today())
+                    odometro_km = st.number_input(
+                        "KM no momento (opcional)", min_value=0.0,
+                        value=float(veiculo_atual["odometro_atual"]), step=1.0,
+                    )
+                with col_b:
+                    valor_total = st.number_input("Valor (R$)", min_value=0.0, step=10.0, format="%.2f")
+                    proximo_alerta = st.number_input(
+                        "Alertar próxima troca em (KM, opcional)", min_value=0.0, step=1000.0,
+                        help="Ex.: próxima revisão aos 50.000 km → digite 50000.",
+                    )
+                rotulo_campanha = st.selectbox("Campanha/rota (opcional)", list(opcoes_campanha.keys()))
+                rota_manual = st.text_input("Ou nome da rota/viagem")
+                descricao = st.text_area("Descrição", height=68)
+
+                if st.form_submit_button("💾 Lançar manutenção", type="primary", use_container_width=True):
+                    if valor_total <= 0:
+                        st.error("Informe o valor do gasto.")
+                    else:
+                        vdb.inserir_despesa_veiculo(
+                            veiculo_id=veiculo_atual["id"], busca_id=opcoes_campanha[rotulo_campanha],
+                            categoria=categoria_veiculo, data_lancamento=data_lancamento.isoformat(),
+                            odometro_km=odometro_km if odometro_km > 0 else None, valor_total=valor_total,
+                            proximo_km_alerta=proximo_alerta if proximo_alerta > 0 else None,
+                            descricao=descricao, rota_manual=rota_manual.strip() or None,
+                        )
+                        st.toast("Manutenção registrada!", icon="🔧")
+                        st.rerun()
+
+
+# --- visões secundárias ---------------------------------------------------
+
+def _renderizar_linha_extrato(linha, comissoes_por_id, despesas_rota_por_id, despesas_veiculo_por_id,
+                               opcoes_categoria_despesa, opcoes_campanha, opcoes_categoria_veiculo):
+    with st.container(border=True):
+        col_data, col_desc, col_valor, col_status, col_acoes = st.columns([1.3, 3.3, 1.5, 1.5, 2])
+        with col_data:
+            st.caption("Data")
+            st.write(linha.data)
+        with col_desc:
+            st.markdown(f"**{linha.descricao}**")
+            legenda = linha.categoria
+            if linha.rota:
+                legenda += f" · 🗺️ {linha.rota}"
+            st.caption(legenda)
+        with col_valor:
+            st.caption(linha.tipo)
+            cor = "#25D366" if linha.tipo == "Entrada" else "#EF4444"
+            sinal = "+" if linha.tipo == "Entrada" else "-"
+            st.markdown(
+                f"<span style='color:{cor}; font-weight:600;'>{sinal}{_moeda(abs(linha.valor))}</span>",
+                unsafe_allow_html=True,
+            )
+        with col_status:
+            cor_status = CORES_STATUS.get(linha.status, "#8B97AC")
+            st.markdown(
+                f"<span class='badge' style='color:{cor_status}; border-color:{cor_status}44;'>{linha.status}</span>",
+                unsafe_allow_html=True,
+            )
+        with col_acoes:
+            chave = f"{linha.tipo_origem}_{linha.id_origem}"
+
+            if linha.tipo_origem == "comissao":
+                original = comissoes_por_id.get(linha.id_origem)
+                if original is not None:
+                    if original.status == "Aguardando Faturamento":
+                        if st.button("📄 Faturar", key=f"faturar_{chave}", use_container_width=True):
+                            findb.atualizar_status_comissao(original.id, "A Receber")
+                            st.rerun()
+                    elif original.status == "A Receber":
+                        if st.button("✅ Receber", key=f"receber_{chave}", use_container_width=True):
+                            findb.atualizar_status_comissao(original.id, "Recebida")
+                            st.rerun()
+                    col_e, col_x = st.columns(2)
+                    with col_e:
+                        if st.button("✏️", key=f"editar_{chave}", use_container_width=True, help="Editar"):
+                            _editar_comissao_dialog(original)
+                    with col_x:
+                        _confirmar_exclusao(chave, lambda o=original: findb.excluir_comissao(o.id))
+
+            elif linha.tipo_origem == "despesa_rota":
+                original = despesas_rota_por_id.get(linha.id_origem)
+                if original is not None:
+                    if not original.pago:
+                        if st.button("✅ Pagar", key=f"pagar_{chave}", use_container_width=True):
+                            findb.atualizar_pago_despesa_rota(original.id, True)
+                            st.rerun()
+                    col_e, col_x = st.columns(2)
+                    with col_e:
+                        if st.button("✏️", key=f"editar_{chave}", use_container_width=True, help="Editar"):
+                            _editar_despesa_rota_dialog(
+                                original, opcoes_categoria_despesa, opcoes_campanha,
+                                _rotulo_campanha_atual(original.busca_id, opcoes_campanha),
+                            )
+                    with col_x:
+                        _confirmar_exclusao(chave, lambda o=original: findb.excluir_despesa_rota(o.id))
+
+            elif linha.tipo_origem == "despesa_veiculo":
+                original = despesas_veiculo_por_id.get(linha.id_origem)
+                if original is not None:
+                    col_e, col_x = st.columns(2)
+                    with col_e:
+                        if st.button("✏️", key=f"editar_{chave}", use_container_width=True, help="Editar"):
+                            if original.categoria == vdb.CATEGORIA_COMBUSTIVEL:
+                                _editar_abastecimento_dialog(
+                                    original, opcoes_campanha,
+                                    _rotulo_campanha_atual(original.busca_id, opcoes_campanha),
+                                )
+                            else:
+                                _editar_manutencao_dialog(
+                                    original, opcoes_categoria_veiculo, opcoes_campanha,
+                                    _rotulo_campanha_atual(original.busca_id, opcoes_campanha),
+                                )
+                    with col_x:
+                        _confirmar_exclusao(chave, lambda o=original: vdb.excluir_despesa_veiculo(o.id))
+
+
+def _renderizar_extrato(comissoes_df, despesas_rota_df, despesas_veiculo_df):
+    opcoes_campanha = _opcoes_campanha()
+    opcoes_conta = _opcoes_conta()
+    categorias_despesa = findb.listar_categorias(tipo="despesa")
+    opcoes_categoria_despesa = {linha.nome: linha.id for linha in categorias_despesa.itertuples()}
+    categorias_veiculo = findb.listar_categorias(tipo="veiculo")
+    opcoes_categoria_veiculo = [linha.nome for linha in categorias_veiculo.itertuples()]
+
+    col_busca, col_campanha, col_conta = st.columns([2, 2, 2])
+    with col_busca:
+        texto_busca = st.text_input("🔎 Buscar (descrição, categoria, valor)", "")
+    with col_campanha:
+        rotulo_campanha_sel = st.selectbox("Campanha/Rota", list(opcoes_campanha.keys()))
+    with col_conta:
+        rotulo_conta_sel = st.selectbox("Conta/Veículo", list(opcoes_conta.keys()))
+
+    status_sel = st.pills("Status", ["Todos", "A Pagar", "A Receber", "Pago"], default="Todos") or "Todos"
+
+    extrato = findb.montar_extrato(comissoes_df, despesas_rota_df, despesas_veiculo_df)
+
+    busca_id_sel = opcoes_campanha[rotulo_campanha_sel]
+    if busca_id_sel is not None:
+        mapa_campanhas_nome = {v: k for k, v in opcoes_campanha.items() if v is not None}
+        extrato = extrato[extrato["rota"] == mapa_campanhas_nome.get(busca_id_sel)]
+
+    conta_id_sel = opcoes_conta[rotulo_conta_sel]
+    if conta_id_sel is not None:
+        extrato = extrato[(extrato["tipo_origem"] == "despesa_veiculo") & (extrato["veiculo_id"] == conta_id_sel)]
+
+    if status_sel == "A Receber":
+        extrato = extrato[extrato["status"].isin(["A Receber", "Aguardando Faturamento"])]
+    elif status_sel != "Todos":
+        extrato = extrato[extrato["status"] == status_sel]
+
+    if texto_busca.strip():
+        termo = texto_busca.strip().lower()
+        extrato = extrato[
+            extrato["descricao"].str.lower().str.contains(termo, na=False)
+            | extrato["categoria"].str.lower().str.contains(termo, na=False)
+            | extrato["valor"].astype(str).str.contains(termo, na=False)
+        ]
+
+    st.caption(f"{len(extrato)} lançamento(s)")
+
+    if extrato.empty:
+        st.info("Nenhum lançamento encontrado com esses filtros.")
         return
 
-    mapa_campanhas = _mapa_campanhas()
+    comissoes_por_id = {linha.id: linha for linha in comissoes_df.itertuples()}
+    despesas_rota_por_id = {linha.id: linha for linha in despesas_rota_df.itertuples()}
+    despesas_veiculo_por_id = {linha.id: linha for linha in despesas_veiculo_df.itertuples()}
 
-    for linha in despesas_df.itertuples():
-        with st.container(border=True):
-            col1, col2, col3, col4 = st.columns([3, 2, 2, 2])
-            with col1:
-                st.markdown(f"**{linha.categoria_nome}**")
-                if linha.descricao:
-                    st.caption(linha.descricao)
-                rota_label = _rota_label(linha, mapa_campanhas)
-                if rota_label:
-                    st.caption(f"🗺️ {rota_label}")
-            with col2:
-                st.caption("Valor")
-                st.write(_moeda(linha.valor))
-            with col3:
-                pago_novo = st.checkbox("Pago", value=bool(linha.pago), key=f"pago_rota_{linha.id}")
-                if pago_novo != bool(linha.pago):
-                    findb.atualizar_pago_despesa_rota(linha.id, pago_novo)
-                    st.rerun()
-            with col4:
-                if st.button("✏️ Editar", key=f"editar_rota_{linha.id}", use_container_width=True):
-                    _editar_despesa_rota_dialog(
-                        linha, opcoes_categoria, opcoes_campanha,
-                        _rotulo_campanha_atual(linha.busca_id, opcoes_campanha),
-                    )
-                _confirmar_exclusao(
-                    f"despesa_rota_{linha.id}", lambda linha=linha: findb.excluir_despesa_rota(linha.id)
-                )
+    for linha in extrato.itertuples():
+        _renderizar_linha_extrato(
+            linha, comissoes_por_id, despesas_rota_por_id, despesas_veiculo_por_id,
+            opcoes_categoria_despesa, opcoes_campanha, opcoes_categoria_veiculo,
+        )
 
 
-def _renderizar_aba_veiculo(odometro_atual):
-    opcoes_campanha = _opcoes_campanha()
-    categorias_veiculo = findb.listar_categorias(tipo="veiculo")
-    opcoes_categoria_veiculo = [
-        linha.nome for linha in categorias_veiculo.itertuples() if linha.nome != vdb.CATEGORIA_COMBUSTIVEL
-    ]
-
-    aba_abastecimento, aba_manutencao, aba_historico = st.tabs(
-        ["⛽ Abastecimento", "🔧 Manutenções", "📑 Histórico do veículo"]
-    )
-
-    with aba_abastecimento:
-        with st.form("form_abastecimento", clear_on_submit=True):
-            st.markdown("##### Registrar abastecimento")
-            col_a, col_b = st.columns(2)
-            with col_a:
-                data_lancamento = st.date_input("Data", value=date.today(), key="data_abastecimento")
-                odometro_km = st.number_input(
-                    "KM atual no painel", min_value=0.0, value=float(odometro_atual), step=1.0
-                )
-                litros = st.number_input("Litros abastecidos", min_value=0.0, step=1.0, format="%.2f")
-            with col_b:
-                valor_total = st.number_input("Valor total (R$)", min_value=0.0, step=10.0, format="%.2f")
-                tanque_cheio = st.checkbox("Enchi o tanque completamente", value=True)
-                rotulo_campanha = st.selectbox(
-                    "Campanha/rota cadastrada (opcional)", list(opcoes_campanha.keys()), key="campanha_abastecimento"
-                )
-                rota_manual = st.text_input(
-                    "Ou digite o nome da rota/viagem", key="rota_manual_abastecimento"
-                )
-
-            enviado = st.form_submit_button("💾 Lançar abastecimento", type="primary", use_container_width=True)
-            if enviado:
-                if odometro_km < odometro_atual:
-                    st.error(f"O KM informado é menor que o odômetro atual registrado ({odometro_atual:,.0f} km).")
-                elif litros <= 0 or valor_total <= 0:
-                    st.error("Preencha os litros e o valor total.")
-                else:
-                    vdb.inserir_abastecimento(
-                        veiculo_id=veiculo_atual["id"],
-                        busca_id=opcoes_campanha[rotulo_campanha],
-                        data_lancamento=data_lancamento.isoformat(),
-                        odometro_km=odometro_km,
-                        litros=litros,
-                        valor_total=valor_total,
-                        tanque_cheio=tanque_cheio,
-                        rota_manual=rota_manual.strip() or None,
-                    )
-                    st.toast("Abastecimento registrado!", icon="⛽")
-                    st.rerun()
-
-        abastecimentos = vdb.listar_despesas_veiculo(veiculo_atual["id"], categoria=vdb.CATEGORIA_COMBUSTIVEL)
-        if not abastecimentos.empty:
-            mapa_campanhas = _mapa_campanhas()
-            st.markdown("##### Últimos abastecimentos")
-            for linha in abastecimentos.head(10).itertuples():
-                with st.container(border=True):
-                    col1, col2, col3, col4, col5 = st.columns([2, 2, 2, 2, 2])
-                    with col1:
-                        st.caption("Data / KM")
-                        st.write(f"{linha.data_lancamento} — {linha.odometro_km:,.0f} km")
-                        rota_label = _rota_label(linha, mapa_campanhas)
-                        if rota_label:
-                            st.caption(f"🗺️ {rota_label}")
-                    with col2:
-                        st.caption("Litros")
-                        st.write(f"{linha.litros:,.2f} L" + (" (cheio)" if linha.tanque_cheio else ""))
-                    with col3:
-                        st.caption("Valor")
-                        st.write(_moeda(linha.valor_total))
-                    with col4:
-                        st.caption("R$/litro")
-                        preco_litro = linha.valor_total / linha.litros if linha.litros else 0
-                        st.write(_moeda(preco_litro))
-                    with col5:
-                        if st.button("✏️ Editar", key=f"editar_abast_{linha.id}", use_container_width=True):
-                            _editar_abastecimento_dialog(
-                                linha, opcoes_campanha,
-                                _rotulo_campanha_atual(linha.busca_id, opcoes_campanha),
-                            )
-                        _confirmar_exclusao(
-                            f"abast_{linha.id}", lambda linha=linha: vdb.excluir_despesa_veiculo(linha.id)
-                        )
-
-    with aba_manutencao:
-        with st.form("form_manutencao", clear_on_submit=True):
-            st.markdown("##### Registrar manutenção / gasto do veículo")
-            col_a, col_b = st.columns(2)
-            with col_a:
-                categoria = st.selectbox("Categoria", opcoes_categoria_veiculo)
-                data_lancamento = st.date_input("Data", value=date.today(), key="data_manutencao")
-                odometro_km = st.number_input(
-                    "KM no momento (opcional)", min_value=0.0, value=float(odometro_atual), step=1.0,
-                    key="km_manutencao",
-                )
-            with col_b:
-                valor_total = st.number_input("Valor (R$)", min_value=0.0, step=10.0, format="%.2f", key="valor_manutencao")
-                proximo_alerta = st.number_input(
-                    "Alertar próxima troca em (KM, opcional)", min_value=0.0, step=1000.0,
-                    help="Ex.: se a próxima revisão deve ser feita aos 50.000 km, digite 50000.",
-                )
-                rotulo_campanha = st.selectbox(
-                    "Campanha/rota cadastrada (opcional)", list(opcoes_campanha.keys()), key="campanha_manutencao"
-                )
-                rota_manual = st.text_input(
-                    "Ou digite o nome da rota/viagem", key="rota_manual_manutencao"
-                )
-            descricao = st.text_area("Descrição", height=68)
-
-            enviado = st.form_submit_button("💾 Lançar manutenção", type="primary", use_container_width=True)
-            if enviado:
-                if valor_total <= 0:
-                    st.error("Informe o valor do gasto.")
-                else:
-                    vdb.inserir_despesa_veiculo(
-                        veiculo_id=veiculo_atual["id"],
-                        busca_id=opcoes_campanha[rotulo_campanha],
-                        categoria=categoria,
-                        data_lancamento=data_lancamento.isoformat(),
-                        odometro_km=odometro_km if odometro_km > 0 else None,
-                        valor_total=valor_total,
-                        proximo_km_alerta=proximo_alerta if proximo_alerta > 0 else None,
-                        descricao=descricao,
-                        rota_manual=rota_manual.strip() or None,
-                    )
-                    st.toast("Manutenção registrada!", icon="🔧")
-                    st.rerun()
-
-        manutencoes = vdb.listar_despesas_veiculo(veiculo_atual["id"])
-        manutencoes = manutencoes[manutencoes["categoria"] != vdb.CATEGORIA_COMBUSTIVEL]
-        if not manutencoes.empty:
-            mapa_campanhas = _mapa_campanhas()
-            st.markdown("##### Últimas manutenções")
-            for linha in manutencoes.head(10).itertuples():
-                with st.container(border=True):
-                    col1, col2, col3, col4 = st.columns([2, 2, 2, 2])
-                    with col1:
-                        st.markdown(f"**{linha.categoria}**")
-                        if linha.descricao:
-                            st.caption(linha.descricao)
-                        rota_label = _rota_label(linha, mapa_campanhas)
-                        if rota_label:
-                            st.caption(f"🗺️ {rota_label}")
-                    with col2:
-                        st.caption("Data / KM")
-                        km_texto = f"{linha.odometro_km:,.0f} km" if pd.notna(linha.odometro_km) else "—"
-                        st.write(f"{linha.data_lancamento} — {km_texto}")
-                    with col3:
-                        st.caption("Valor")
-                        st.write(_moeda(linha.valor_total))
-                        if pd.notna(linha.proximo_km_alerta):
-                            st.caption(f"Próximo alerta: {linha.proximo_km_alerta:,.0f} km")
-                    with col4:
-                        if st.button("✏️ Editar", key=f"editar_manut_{linha.id}", use_container_width=True):
-                            _editar_manutencao_dialog(
-                                linha, opcoes_categoria_veiculo, opcoes_campanha,
-                                _rotulo_campanha_atual(linha.busca_id, opcoes_campanha),
-                            )
-                        _confirmar_exclusao(
-                            f"manut_{linha.id}", lambda linha=linha: vdb.excluir_despesa_veiculo(linha.id)
-                        )
-
-    with aba_historico:
-        categoria_filtro = st.selectbox("Filtrar por categoria", ["Todas"] + vdb.TODAS_CATEGORIAS)
-        categoria_param = None if categoria_filtro == "Todas" else categoria_filtro
-        despesas = vdb.listar_despesas_veiculo(veiculo_atual["id"], categoria=categoria_param)
-        if despesas.empty:
-            st.info("Nenhum lançamento ainda.")
-        else:
-            tabela = despesas[
-                ["data_lancamento", "categoria", "odometro_km", "litros", "valor_total", "descricao"]
-            ].rename(
-                columns={
-                    "data_lancamento": "Data", "categoria": "Categoria", "odometro_km": "KM",
-                    "litros": "Litros", "valor_total": "Valor (R$)", "descricao": "Descrição",
-                }
-            )
-            st.dataframe(tabela, use_container_width=True, hide_index=True)
-            st.caption(f"Total: {_moeda(despesas['valor_total'].sum())}")
-
-            buffer_excel = BytesIO()
-            with pd.ExcelWriter(buffer_excel, engine="openpyxl") as writer:
-                tabela.to_excel(writer, index=False, sheet_name="Histórico Veículo")
-            buffer_excel.seek(0)
-            st.download_button(
-                "⬇️ Exportar histórico do veículo (Excel)",
-                data=buffer_excel,
-                file_name=f"historico_veiculo_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True,
-            )
-
-
-def _renderizar_aba_dre(comissoes_df, despesas_rota_df, despesas_veiculo_df, rotulo_periodo):
+def _renderizar_dre_e_categorias(comissoes_df, despesas_rota_df, despesas_veiculo_df, rotulo_periodo):
     st.markdown("##### 📋 Plano de contas")
     categorias_df = findb.listar_categorias()
 
@@ -726,7 +635,6 @@ def _renderizar_aba_dre(comissoes_df, despesas_rota_df, despesas_veiculo_df, rot
     st.caption("Categorias marcadas como \"ignorar no DRE\" continuam valendo no extrato de caixa, só saem dessa conta.")
 
     dre = findb.calcular_dre(comissoes_df, despesas_rota_df, despesas_veiculo_df, categorias_df)
-
     linhas_dre = pd.DataFrame(
         [
             {"Linha": "Receita (comissões recebidas)", "Valor": dre["receita"]},
@@ -741,40 +649,169 @@ def _renderizar_aba_dre(comissoes_df, despesas_rota_df, despesas_veiculo_df, rot
         hide_index=True,
     )
 
-    buffer_excel = BytesIO()
-    with pd.ExcelWriter(buffer_excel, engine="openpyxl") as writer:
+
+def _renderizar_frota(rotulo_periodo):
+    with st.expander("⚙️ Dados do veículo"):
+        with st.form("form_dados_veiculo"):
+            col_a, col_b, col_c = st.columns(3)
+            with col_a:
+                nome = st.text_input("Nome/apelido", value=veiculo_atual["nome"])
+            with col_b:
+                placa = st.text_input("Placa", value=veiculo_atual["placa"] or "")
+            with col_c:
+                odometro = st.number_input(
+                    "Odômetro atual (km)", min_value=0.0, value=float(veiculo_atual["odometro_atual"]), step=1.0
+                )
+            if st.form_submit_button("💾 Salvar"):
+                vdb.atualizar_veiculo(veiculo_atual["id"], nome, placa, odometro)
+                st.toast("Dados do veículo atualizados!", icon="🚗")
+                st.rerun()
+
+    consumo_medio = vdb.calcular_consumo_medio(veiculo_atual["id"])
+    custo_km = vdb.calcular_custo_por_km(veiculo_atual["id"])
+
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        valor_consumo = f"{consumo_medio:.1f} km/l" if consumo_medio else "—"
+        st.markdown(kpi_card_html("⛽", valor_consumo, "Consumo Médio (último ciclo)", cor_valor="#25D366"), unsafe_allow_html=True)
+    with col2:
+        valor_custo_km = (_moeda(custo_km) + "/km") if custo_km else "—"
+        st.markdown(kpi_card_html("📉", valor_custo_km, "Custo por KM Rodado", cor_valor="#F59E0B"), unsafe_allow_html=True)
+    with col3:
+        st.markdown(
+            kpi_card_html("🧭", f"{veiculo_atual['odometro_atual']:,.0f} km", "Odômetro Atual", cor_valor="#6366F1"),
+            unsafe_allow_html=True,
+        )
+
+    st.markdown("---")
+    categoria_filtro = st.selectbox("Filtrar histórico por categoria", ["Todas"] + vdb.TODAS_CATEGORIAS)
+    categoria_param = None if categoria_filtro == "Todas" else categoria_filtro
+    despesas = vdb.listar_despesas_veiculo(veiculo_atual["id"], categoria=categoria_param)
+    if despesas.empty:
+        st.info("Nenhum lançamento do veículo ainda.")
+        return
+
+    tabela = despesas[
+        ["data_lancamento", "categoria", "odometro_km", "litros", "valor_total", "descricao"]
+    ].rename(
+        columns={
+            "data_lancamento": "Data", "categoria": "Categoria", "odometro_km": "KM",
+            "litros": "Litros", "valor_total": "Valor (R$)", "descricao": "Descrição",
+        }
+    )
+    st.dataframe(tabela, use_container_width=True, hide_index=True)
+    st.caption(f"Total: {_moeda(despesas['valor_total'].sum())}")
+
+
+def _renderizar_exportar(comissoes_df, despesas_rota_df, despesas_veiculo_df, categorias_df, rotulo_periodo):
+    extrato = findb.montar_extrato(comissoes_df, despesas_rota_df, despesas_veiculo_df)
+    if not extrato.empty:
+        buffer_extrato = BytesIO()
+        with pd.ExcelWriter(buffer_extrato, engine="openpyxl") as writer:
+            extrato.drop(columns=["tipo_origem", "id_origem", "veiculo_id"]).to_excel(
+                writer, index=False, sheet_name="Extrato"
+            )
+        buffer_extrato.seek(0)
+        st.download_button(
+            f"⬇️ Exportar Extrato — {rotulo_periodo} (Excel)",
+            data=buffer_extrato,
+            file_name=f"extrato_viacomercial_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+        )
+    else:
+        st.info("Nenhum lançamento no período selecionado pra exportar.")
+
+    dre = findb.calcular_dre(comissoes_df, despesas_rota_df, despesas_veiculo_df, categorias_df)
+    linhas_dre = pd.DataFrame(
+        [
+            {"Linha": "Receita (comissões recebidas)", "Valor": dre["receita"]},
+            {"Linha": "(-) Custos de rota", "Valor": -dre["custo_rota"]},
+            {"Linha": "(-) Custos de veículo", "Valor": -dre["custo_veiculo"]},
+            {"Linha": "(=) Lucro líquido gerencial", "Valor": dre["lucro"]},
+        ]
+    )
+    buffer_dre = BytesIO()
+    with pd.ExcelWriter(buffer_dre, engine="openpyxl") as writer:
         linhas_dre.to_excel(writer, index=False, sheet_name="DRE")
-    buffer_excel.seek(0)
+    buffer_dre.seek(0)
     st.download_button(
-        "⬇️ Exportar DRE (Excel)",
-        data=buffer_excel,
+        f"⬇️ Exportar DRE — {rotulo_periodo} (Excel)",
+        data=buffer_dre,
         file_name=f"dre_viacomercial_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
     )
 
+    historico_veiculo = vdb.listar_despesas_veiculo(veiculo_atual["id"])
+    if not historico_veiculo.empty:
+        tabela_veiculo = historico_veiculo[
+            ["data_lancamento", "categoria", "odometro_km", "litros", "valor_total", "descricao"]
+        ].rename(
+            columns={
+                "data_lancamento": "Data", "categoria": "Categoria", "odometro_km": "KM",
+                "litros": "Litros", "valor_total": "Valor (R$)", "descricao": "Descrição",
+            }
+        )
+        buffer_veiculo = BytesIO()
+        with pd.ExcelWriter(buffer_veiculo, engine="openpyxl") as writer:
+            tabela_veiculo.to_excel(writer, index=False, sheet_name="Histórico Veículo")
+        buffer_veiculo.seek(0)
+        st.download_button(
+            "⬇️ Exportar Histórico Completo do Veículo (Excel)",
+            data=buffer_veiculo,
+            file_name=f"historico_veiculo_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+        )
 
-st.markdown("### 💰 Financeiro")
 
-_renderizar_alertas_veiculo()
-_renderizar_regua_meta()
+# --- cabeçalho -------------------------------------------------------------
 
-col_periodo, col_campanha = st.columns(2)
 opcoes_periodo_atual = _opcoes_periodo()
+rotulos_periodo = list(opcoes_periodo_atual.keys())
+
+col_titulo, col_meta, col_periodo, col_novo = st.columns([1.6, 2.6, 1.6, 1.6])
+with col_titulo:
+    st.markdown("### 💰 Financeiro")
 with col_periodo:
-    rotulo_periodo_sel = st.selectbox("Período", list(opcoes_periodo_atual.keys()))
+    rotulo_periodo_sel = st.selectbox("Período", rotulos_periodo, label_visibility="collapsed")
 ano_sel, mes_sel = opcoes_periodo_atual[rotulo_periodo_sel]
 
-opcoes_campanha_atual = _opcoes_campanha()
-with col_campanha:
-    rotulo_campanha_sel = st.selectbox("Campanha", list(opcoes_campanha_atual.keys()))
-busca_id_sel = opcoes_campanha_atual[rotulo_campanha_sel]
+with col_meta:
+    if ano_sel and mes_sel:
+        ano_mes_sel = f"{ano_sel:04d}-{mes_sel:02d}"
+        meta = findb.obter_meta(ano_mes_sel)
+        comissoes_meta = findb.listar_comissoes(mes=mes_sel, ano=ano_sel)
+        recebido_mes = (
+            comissoes_meta.loc[comissoes_meta["status"] == "Recebida", "valor_comissao"].sum()
+            if not comissoes_meta.empty else 0.0
+        )
+        meta_comissao_valor = meta["meta_comissao"] if meta else 0.0
+        pct = (recebido_mes / meta_comissao_valor * 100) if meta_comissao_valor else 0.0
+        st.markdown(
+            f"🎯 Meta {MESES_ABREV[mes_sel - 1]}/{ano_sel}: **{pct:.0f}%** · "
+            f"{_moeda(recebido_mes)} / {_moeda(meta_comissao_valor)}"
+        )
+        if st.button("⚙️ Configurar meta", key="btn_config_meta"):
+            _configurar_meta_dialog(ano_mes_sel, meta)
+    else:
+        st.caption("Selecione um mês específico pra ver a meta.")
 
-comissoes_df_atual = findb.listar_comissoes(mes=mes_sel, ano=ano_sel, busca_id=busca_id_sel)
-despesas_rota_df_atual = findb.listar_despesas_rota(mes=mes_sel, ano=ano_sel, busca_id=busca_id_sel)
-despesas_veiculo_df_atual = vdb.listar_despesas_veiculo(veiculo_atual["id"], mes=mes_sel, ano=ano_sel)
+with col_novo:
+    busca_id_para_novo = None
+    if st.button("➕ Novo Lançamento", type="primary", use_container_width=True):
+        _novo_lancamento_dialog(busca_id_para_novo)
 
-kpis_atual = findb.calcular_kpis(comissoes_df_atual, despesas_rota_df_atual, despesas_veiculo_df_atual)
+_renderizar_alertas_veiculo()
+
+# --- dados do período e KPIs -----------------------------------------------
+
+comissoes_df_periodo = findb.listar_comissoes(mes=mes_sel, ano=ano_sel)
+despesas_rota_df_periodo = findb.listar_despesas_rota(mes=mes_sel, ano=ano_sel)
+despesas_veiculo_df_periodo = vdb.listar_despesas_veiculo(veiculo_atual["id"], mes=mes_sel, ano=ano_sel)
+
+kpis_atual = findb.calcular_kpis(comissoes_df_periodo, despesas_rota_df_periodo, despesas_veiculo_df_periodo)
 
 kpi1, kpi2, kpi3, kpi4, kpi5 = st.columns(5)
 with kpi1:
@@ -803,18 +840,22 @@ with kpi5:
 
 st.markdown("<br>", unsafe_allow_html=True)
 
-aba_comissoes, aba_despesas_rota, aba_veiculo, aba_dre = st.tabs(
-    ["💼 Comissões & Recebimentos", "🧾 Despesas de Rota", "🚗 Veículo & Frota", "📊 DRE & Plano de Contas"]
+visao = st.radio(
+    "Visão", ["📑 Extrato", "📊 DRE & Categorias", "🚗 Frota & KM", "⬇️ Exportar"],
+    horizontal=True, label_visibility="collapsed",
 )
 
-with aba_comissoes:
-    _renderizar_aba_comissoes(busca_id_sel, comissoes_df_atual)
-
-with aba_despesas_rota:
-    _renderizar_aba_despesas_rota(busca_id_sel, despesas_rota_df_atual)
-
-with aba_veiculo:
-    _renderizar_aba_veiculo(veiculo_atual["odometro_atual"])
-
-with aba_dre:
-    _renderizar_aba_dre(comissoes_df_atual, despesas_rota_df_atual, despesas_veiculo_df_atual, rotulo_periodo_sel)
+if visao == "📑 Extrato":
+    _renderizar_extrato(comissoes_df_periodo, despesas_rota_df_periodo, despesas_veiculo_df_periodo)
+elif visao == "📊 DRE & Categorias":
+    _renderizar_dre_e_categorias(
+        comissoes_df_periodo, despesas_rota_df_periodo, despesas_veiculo_df_periodo, rotulo_periodo_sel
+    )
+elif visao == "🚗 Frota & KM":
+    _renderizar_frota(rotulo_periodo_sel)
+else:
+    categorias_df_atual = findb.listar_categorias()
+    _renderizar_exportar(
+        comissoes_df_periodo, despesas_rota_df_periodo, despesas_veiculo_df_periodo,
+        categorias_df_atual, rotulo_periodo_sel,
+    )
